@@ -87,6 +87,13 @@ func _run() -> void:
 	manager.state_changed.connect(func(snap): states.append(snap.state))
 	var patch := {"version": "2.4.4", "base_version": "2.4.3", "base_id": "2.4.3-r1", "engine": Boot.engine_version(), "platform": "all", "filename": "update.pck", "sha256": digest(payload), "size_bytes": payload.size(), "download_url": "/v1/downloads/update.pck", "notes": ["修复显示问题"], "available": true}
 	var full := {"version": "2.4.4", "version_code": 11, "platform": Boot.platform_key(), "filename": "update.zip", "sha256": "a".repeat(64), "size_bytes": 8, "download_url": "/updates/update.zip", "available": true, "changelog": ["更新说明"]}
+	var published: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../version.json")))
+	var installed := full.duplicate()
+	installed.merge(published, true)
+	manager.boot_override = null
+	check(manager.current_version() == published.version and manager.current_version_code() == int(published.version_code), "local update identity matches the release manifest")
+	check(manager.select_update({"latest_release": installed}, origin).is_empty(), "the installed release never offers itself again")
+	manager.boot_override = boot
 	for url in ["https://example.com/a", "https://example.com:8443/a", "http://127.0.0.1:123/a", "http://localhost/a", "http://[::1]:8080/a"]:
 		check(Manager.safe_url(url, true), "allow safe URL " + url)
 	for url in ["http://example.com/a", "file:///tmp/a", "https://user@example.com/a", "https://example.com/ a", "https://example.com/\na", "https://example.com/\u00a0a", "http://127.0.0.1.evil/a", "http://localhost.evil/a", "https://example.com:0/a", "https://example.com\\evil/a", "//example.com/a"]:

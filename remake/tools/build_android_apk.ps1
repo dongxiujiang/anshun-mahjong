@@ -33,6 +33,12 @@ function Assert-ReleaseEngine($ApkArchive, [string]$TemplatePath) {
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $GameDir = Join-Path $RepoRoot "remake\game"
+$Version = Get-Content (Join-Path $RepoRoot "remake\version.json") -Raw | ConvertFrom-Json
+$projectConfig = Get-Content (Join-Path $GameDir "project.godot")
+if ($projectConfig -notcontains "version_code=$($Version.version_code)" -or
+    $projectConfig -notcontains ('config/version="{0}"' -f $Version.version)) {
+    throw "The in-game update version must match remake/version.json before export."
+}
 $BuildDir = Join-Path $RepoRoot "build"
 $JavaHome = Join-Path $BuildDir "tools\java\jdk-17.0.16+8"
 $AndroidHome = Join-Path $BuildDir "tools\android-sdk"
@@ -109,7 +115,6 @@ if ($godotExit -ne 0 -or -not (Test-Path $OutputApk)) {
 }
 
 Write-Host "[4/4] Verifying APK signature and metadata..." -ForegroundColor Cyan
-$Version = Get-Content (Join-Path $RepoRoot "remake\version.json") -Raw | ConvertFrom-Json
 Write-Host "  Expected version: $($Version.version) (code $($Version.version_code))"
 $BuildToolsDir = Get-ChildItem (Join-Path $AndroidHome "build-tools") -Directory | Sort-Object Name -Descending | Select-Object -First 1
 if ($BuildToolsDir) {
