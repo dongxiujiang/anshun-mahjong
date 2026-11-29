@@ -11,6 +11,19 @@ const POSITIONS := ["我", "下", "对", "上"]
 const WINDS := ["东", "南", "西", "北"]
 const OVERLAY_ROW_SEPARATION := 2
 const PAYMENT_COLUMN_WIDTH := 44.0
+const SCORE_NAMES := {
+	"自摸基础分": "自摸",
+	"通行证胡牌": "胡牌",
+	"抢杠胡基础分": "抢杠胡",
+	"点炮基础分（叫牌）": "杠放炮",
+	"点炮基础分（未叫牌）": "杠放炮",
+	"报听胡牌": "报听胡",
+	"输家报听": "杀报",
+	"大干扣": "大干",
+	"海底": "海底捞",
+	"大对子单吊": "大单吊",
+	"荒牌基础补付": "荒牌",
+}
 
 var _body: VBoxContainer
 var _table_overlay:=false
@@ -342,8 +355,11 @@ static func display_items(items: Array) -> Array:
 			group.tiles.append_array(item.get("tiles",[]));group.tile_ids.append_array(item.get("tile_ids",[]))
 	return groups
 
+static func score_name(label: String) -> String:
+	return SCORE_NAMES.get(label, label)
+
 static func item_caption(item: Dictionary, owner: int) -> String:
-	var label := str(item.get("label", "")).replace("自摸基础分", "自摸").replace("通行证胡牌", "胡牌")
+	var label := score_name(str(item.get("label", "")))
 	if item.get("kind") == "penalty" and not str(item.get("pattern_label", "")).is_empty():
 		label = "荒牌" + str(item.pattern_label)
 	var provider := int(item.get("from_seat", -1))

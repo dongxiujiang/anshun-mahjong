@@ -2302,7 +2302,9 @@ func _extract_win_badges(result: Dictionary, settlement: Dictionary) -> PackedSt
 			var kind: String = str(entry.get("kind", ""))
 			var label: String = str(entry.get("label", ""))
 			if kind in ["pattern", "bonus", "win"] and int(entry.get("amount", 0)) > 0:
-				var short_name := label.replace("自摸基础分", "").replace("点炮基础分", "").replace("平胡", "").strip_edges()
+				if label in ["自摸基础分", "平胡"]:
+					continue
+				var short_name := SettlementView.score_name(label)
 				if not short_name.is_empty() and not seen.has(short_name) and tags.size() < 4:
 					seen[short_name] = true
 					tags.append(short_name)

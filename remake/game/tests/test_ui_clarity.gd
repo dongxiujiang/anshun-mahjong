@@ -63,6 +63,24 @@ func _make_finish(app, viewer: int, white: int, carry: int) -> void:
 	app._queue_hud_layout()
 	await settle()
 
+func _check_both_ready_discard() -> void:
+	var waiting := ["wan1","wan2","wan3","wan4","wan5","wan6","tong2","tong3","tong4","tiao6","tiao7","tiao8","wan9"]
+	var players := []
+	for seat in 4:
+		players.append({"ready":seat in [0,1],"concealed":waiting.duplicate(),"melds":[],"discards":[]})
+	players[1].concealed = ["wan1","wan2","wan3","wan4","wan5","wan6","wan7","wan8","wan9","tiao2","tiao3","tiao4","tiao5","tiao5"]
+	var ledger := Scoring.settle({"players":players,"last_discard":{},"round_meta":{"winners":[1],"discard_seat":0,"win_tile":"tiao5"}})
+	var panel := Result.new()
+	panel._table_overlay = true
+	var flow := HFlowContainer.new()
+	panel.add_child(flow)
+	for item in Result.display_items(ledger.items[1]):
+		panel._add_item(flow, item, 1)
+	var captions := flow.find_children("*", "Label", true, false).map(func(node): return node.text)
+	check(captions == ["报听胡+24","杀报+20"], "both ready: panel shows two independent charges")
+	check(ledger.pairwise[1] == [44.0,0.0,0.0,0.0], "both ready: only the discarder pays the winner 44")
+	panel.free()
+
 func run() -> void:
 	var entries := []
 	for i in 3:
@@ -77,6 +95,17 @@ func run() -> void:
 	check(Result.display_items(entries).size() == 4, "different payers and opposite signs are never combined")
 	var chicken := {"kind":"chicken","label":"普通鸡","source":"hand","tiles":["tiao1","tiao1","tiao1"],"tile_ids":[10,11,12],"amount":6,"opponents":[0,2,3]}
 	var charge := {"kind":"charge","label":"冲锋鸡","source":"discard","tiles":["tiao1"],"tile_ids":[20],"amount":4,"opponents":[0,2,3]}
+	for example in [
+		["抢杠胡基础分", 12, "抢杠胡+12"], ["点炮基础分（叫牌）", 17, "杠放炮+17"],
+		["点炮基础分（未叫牌）", 21, "杠放炮+21"], ["报听胡牌", 20, "报听胡+20"],
+		["杀报", 24, "杀报+24"], ["大干扣", 24, "大干+24"], ["干扣", 14, "干扣+14"],
+		["海底", 5, "海底捞+5"], ["大对子单吊", 24, "大单吊+24"],
+	]:
+		var item := {"kind":"win","label":example[0],"amount":example[1],"opponents":[0]}
+		check(Result.item_caption(item, 1) == example[2] + "\n计分：下家", "short settlement name and original score for " + example[0])
+	check(Result.item_caption({"kind":"penalty","label":"荒牌基础补付","amount":4}, 1) == "荒牌+4", "ordinary draw payment uses the short name")
+	check(Result.item_caption({"kind":"penalty","label":"荒牌牌型分","pattern_label":"小七对","amount":24}, 1) == "荒牌小七对+24", "a draw with a scoring pattern keeps its name")
+	check(Result.outcome_text({"ledger":{"winners":[]}}, 1) == "流局", "draw title still reads 流局")
 	check(Result.item_caption(chicken, 1) == "普通鸡×3 +6" and Result.item_caption(charge, 1) == "冲锋鸡+4", "three ordinary chickens and the charge chicken retain distinct details and counts")
 	for owner in 4:
 		for provider in 4:
@@ -138,6 +167,7 @@ func run() -> void:
 		var fallback := flow.get_child(flow.get_child_count()-1)
 		check(fallback.get_child_count() == 1 and fallback.get_child(0).text == "普通鸡+2", "entries with no face show their name and score instead of an empty picture group")
 	preview.free()
+	_check_both_ready_discard()
 	var payments := {"pairwise":[[0,-27,4,6],[27,0,31,33],[-4,-31,0,2],[-6,-33,-2,0]],"deltas":[-17,91,-33,-41],"multiplier":1}
 	var expected_payments := [[-27,4,6],[31,33,27],[2,-4,-31],[-6,-33,-2]]
 	for owner in 4:
@@ -166,6 +196,12 @@ func run() -> void:
 	root.add_child(viewport)
 	var cfg := "user://clarity-test-%d.cfg" % Time.get_ticks_usec()
 	var app = Main.instantiate()
+	var win_items := [
+		{"kind":"bonus","label":"自摸基础分","amount":4}, {"kind":"pattern","label":"平胡","amount":4},
+		{"kind":"win","label":"点炮基础分（叫牌）","amount":17}, {"kind":"win","label":"点炮基础分（未叫牌）","amount":21},
+		{"kind":"win","label":"抢杠胡基础分","amount":12},
+	]
+	check(app._extract_win_badges({"winners":[0]}, {"ledger":{"items":[win_items]}}) == PackedStringArray(["杠放炮","抢杠胡"]), "win badges share the settlement names and avoid duplicates")
 	app.table_play_only = true
 	app._settings = Settings.new(cfg)
 	app._settings.save_profile("清晰验证", 1)
