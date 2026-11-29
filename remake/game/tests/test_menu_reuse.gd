@@ -71,9 +71,23 @@ func _run() -> void:
 		for frame in 30: await process_frame
 	check(get_node_count() == nodes, "repeated page changes retire their shades without accumulating nodes")
 	app._choose_mode("solo")
+	var table_insets: Vector4 = app._table._safe_insets
 	app._open_settings()
 	check(app._room_settings_panel == settings and not settings._profile_button.is_visible_in_tree(),
 		"the retained settings page applies the current room's profile restrictions")
+	check(app._table._safe_insets == table_insets, "the settings overlay keeps the live table framing")
+	var panel_id: int = settings.get_instance_id()
+	for quality in ["detail", "soft_smooth", "soft_detail", "smooth"]:
+		var values: Dictionary = app._room_settings_panel.values()
+		values.quality = quality
+		app._room_settings_panel.saved.emit(values)
+		app._open_settings()
+		var skin: Theme = app._page_panel.theme
+		check(app._room_settings_panel.get_instance_id() == panel_id and app._room_settings_panel.values().quality == quality,
+			"changing quality reuses the controls and shows the saved preset: " + quality)
+		check(skin.get_meta("soft_finish", "") == (quality if quality.begins_with("soft_") else "") and
+			app._page_panel.get_theme_stylebox("panel").shadow_size == (12 if quality.ends_with("detail") else 0),
+			"the retained panel has the selected finish and shadows: " + quality)
 	app._close_settings()
 	await app._back_home()
 	app._open_profile_from_lobby()

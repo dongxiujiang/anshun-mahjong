@@ -117,6 +117,7 @@ func _dead_wait() -> void:
 	facts.round_meta.winners = facts.round_meta.winners.map(func(seat): return int(seat))
 	var hand: Dictionary = facts.players[1]
 	_check(Rules.waiting_tiles(hand.concealed, hand.melds).is_empty(), "dead wait does not yield a playable draw")
+	_check(not Rules.is_tenpai(hand.concealed, hand.melds), "a structural wait requiring a fifth copy cannot be declared")
 	_check(not Rules.can_win_on(hand.concealed, hand.melds, "tiao7"), "actual fifth copy is invalid")
 	var snapshot := facts.duplicate(true)
 	var score := Score.settle(facts)

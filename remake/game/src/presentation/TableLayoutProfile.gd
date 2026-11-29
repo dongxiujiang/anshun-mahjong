@@ -132,8 +132,13 @@ func region_pose(seat: int, kind: String, region_key := "") -> Transform3D:
 
 func region_keys(seat: int, kind: String) -> Array:
 	var prefix := key(seat, kind)
-	var result: Array = data.regions.keys().filter(func(k): return k == prefix or str(k).begins_with(prefix + "/"))
-	result.sort_custom(func(a, b): return data.regions[a].priority < data.regions[b].priority)
+	var child_prefix := prefix + "/"
+	var result := []
+	for name in data.regions:
+		if name == prefix or name.begins_with(child_prefix):
+			result.append(name)
+	if result.size() > 1:
+		result.sort_custom(func(a, b): return data.regions[a].priority < data.regions[b].priority)
 	return result
 
 func public_region_keys(seat: int) -> Array:

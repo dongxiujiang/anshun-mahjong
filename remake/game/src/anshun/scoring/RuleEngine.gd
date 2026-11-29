@@ -191,7 +191,12 @@ static func waiting_tiles(concealed: Array, melds: Array) -> Array:
 
 ## 是否听牌
 static func is_tenpai(concealed: Array, melds: Array) -> bool:
-	return not waiting_tiles(concealed, melds).is_empty()
+	if Shanten.shanten(concealed, melds) > 0:
+		return false
+	for tile in Tiles.all_values():
+		if can_win_on(concealed, melds, tile):
+			return true
+	return false
 
 ## 结算按结构查叫，死叫也算；只允许本次假定补牌成为第五张，原始牌仍须合法。
 ## 实际胡牌、报听及操作选项继续使用上面的严格判定。

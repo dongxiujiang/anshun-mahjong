@@ -30,7 +30,16 @@ func _run() -> void:
 	check(host._paused_at<0 and app._round_projection.prompt_id==prompt,"foreground resumes the same solo operation")
 	panel=app._room_settings_panel
 	app._open_settings();panel=app._room_settings_panel
+	for frame in 24: await process_frame
+	var save_rect: Rect2 = button("保存").get_global_rect()
 	panel.show_operation_reminder(true)
+	for frame in 3: await process_frame
+	var back_rect: Rect2 = button("返回牌桌").get_global_rect()
+	var cancel_rect: Rect2 = button("取消").get_global_rect()
+	check(button("保存").get_global_rect().is_equal_approx(save_rect) and app._page_panel.get_global_rect().encloses(save_rect),
+		"showing the turn reminder keeps Save in its visible footer position")
+	check(is_equal_approx(back_rect.get_center().y, cancel_rect.get_center().y) and back_rect.end.x <= cancel_rect.position.x and cancel_rect.end.x <= save_rect.position.x,
+		"Return to table, Cancel and Save share the footer in that order")
 	check(panel._operation_notice.visible and button("返回牌桌")!=null,"dedicated reminder is visible outside scrolling fields")
 	button("返回牌桌").pressed.emit()
 	check(app._screen=="play" and host._paused_at<0,"return-to-table button closes settings and resumes the same game")

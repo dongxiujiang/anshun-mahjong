@@ -497,7 +497,7 @@ func _apply_table_theme(profile: Dictionary) -> void:
 		_table.apply_theme(str(profile.get("table_theme", "jade_classic")), str(profile.get("tile_back", "jade")))
 
 
-func _fit_safe_area() -> void:
+func _fit_safe_area(refit_table: bool = true) -> void:
 	var insets := Vector4(18, 14, 18, 14)
 	if OS.has_feature("mobile"):
 		var physical := Vector2(get_window().size)
@@ -513,9 +513,10 @@ func _fit_safe_area() -> void:
 	_safe.offset_top = insets.y
 	_safe.offset_right = -insets.z
 	_safe.offset_bottom = -insets.w
-	if is_instance_valid(_table) and _table.has_method("set_safe_insets"):
-		if (table_layout_review or table_play_only) and _screen in ["play","settlement","home","room"]: _table.set_safe_insets(insets-Vector4(14,10,14,10))
-		else: _table.set_safe_insets(insets + Vector4(10, 56, 10, 20) if _screen != "settlement" else insets + _settlement_names.table_insets())
+	if refit_table and is_instance_valid(_table) and _table.has_method("set_safe_insets"):
+		var table_screen := _before_settings if _screen == "settings" and not _view.is_empty() else _screen
+		if (table_layout_review or table_play_only) and table_screen in ["play","settlement","home","room"]: _table.set_safe_insets(insets-Vector4(14,10,14,10))
+		else: _table.set_safe_insets(insets + Vector4(10, 56, 10, 20) if table_screen != "settlement" else insets + _settlement_names.table_insets())
 	_fit_action_buttons.call_deferred()
 	if table_play_only:
 		_fit_play_badges(_identities)
@@ -528,6 +529,7 @@ func _fit_safe_area() -> void:
 
 
 func _show(screen: String) -> void:
+	var same_play_table := (_screen == "play" and screen == "settings") or (_screen == "settings" and _before_settings == "play" and screen == "play")
 	if screen == "settings" and _screen == "connect":
 		var browser: RoomBrowser = _online_results
 		if is_instance_valid(browser) and browser.is_visible_in_tree() and is_instance_valid(browser._container):
@@ -722,7 +724,7 @@ func _show(screen: String) -> void:
 	_sync_foreground_controls()
 	_sync_transition_view()
 	_sync_telemetry()
-	_fit_safe_area()
+	_fit_safe_area(not same_play_table)
 	_remember_menu_page(screen)
 
 
@@ -734,6 +736,11 @@ func _select_menu_frame(screen: String) -> Dictionary:
 	var signature := var_to_bytes([profile.quality if screen == "settings" else profile, _progress.stats if screen == "career" else {}])
 	var cached: Dictionary = _menu_pages.get(screen, {})
 	if not cached.is_empty():
+		if screen == "settings" and cached.signature != signature:
+			var panel: PanelContainer = cached.fields._page_panel
+			panel.theme = MainLobbyBuilder.menu_theme()
+			panel.get_theme_stylebox("panel").shadow_size = 12 if UI.MotionFX.MotionConfig.value("panel", "shadow_enabled") else 0
+			cached.signature = signature
 		if cached.signature == signature:
 			_frame = cached.frame
 			return cached

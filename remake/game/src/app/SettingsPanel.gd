@@ -50,21 +50,6 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	header.add_child(profile_button)
 	profile_button.visible = can_edit_profile
 
-	var notice_card := PanelContainer.new()
-	notice_card.add_theme_stylebox_override("panel", UI.card(Color("#3a2912e8"), 10, 10, UI.GOLD_BORDER, 1))
-	var notice_row := HBoxContainer.new()
-	notice_row.add_theme_constant_override("separation", 12)
-	notice_card.add_child(notice_row)
-	var notice_label := UI.label("轮到你操作，可随时返回牌桌出牌", 16, UI.GOLD_BRIGHT)
-	notice_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	notice_row.add_child(notice_label)
-	var return_btn := UI.button("返回牌桌", func(): table_requested.emit(), true)
-	return_btn.custom_minimum_size = Vector2(110, 38)
-	notice_row.add_child(return_btn)
-	_operation_notice = notice_card
-	add_child(_operation_notice)
-	_operation_notice.hide()
-
 	tabs = TabContainer.new()
 	tabs.custom_minimum_size.y = 446
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -126,6 +111,18 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 10)
 	add_child(buttons)
+	var notice := HBoxContainer.new()
+	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(notice)
+	var notice_label := UI.label("轮到你操作", 16, UI.GOLD_BRIGHT)
+	notice_label.clip_text = true
+	notice_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	notice.add_child(notice_label)
+	var return_btn := UI.button("返回牌桌", func(): table_requested.emit(), true)
+	return_btn.custom_minimum_size = Vector2(110, 44)
+	notice.add_child(return_btn)
+	_operation_notice = notice
+	notice.hide()
 	var cancel_btn := UI.button("取消", func(): cancelled.emit())
 	cancel_btn.custom_minimum_size = Vector2(108, 44)
 	buttons.add_child(cancel_btn)
