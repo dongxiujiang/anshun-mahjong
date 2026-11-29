@@ -7,6 +7,30 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Assert-ReleaseEngine($ApkArchive, [string]$TemplatePath) {
+    $template = [System.IO.Compression.ZipFile]::OpenRead($TemplatePath)
+    try {
+        $engines = @($ApkArchive.Entries | Where-Object { $_.FullName -match '^lib/[^/]+/libgodot_android\.so$' })
+        if ($engines.Count -eq 0) { throw "APK has no Godot engine libraries." }
+        foreach ($engine in $engines) {
+            $expected = $template.GetEntry(($engine.FullName -replace '^lib/', 'jni/'))
+            if ($null -eq $expected) { throw "Release template does not contain $($engine.FullName)." }
+            $actualStream = $engine.Open()
+            $expectedStream = $expected.Open()
+            try {
+                $actualHash = (Get-FileHash -InputStream $actualStream -Algorithm SHA256).Hash
+                $expectedHash = (Get-FileHash -InputStream $expectedStream -Algorithm SHA256).Hash
+                if ($actualHash -ne $expectedHash) {
+                    throw "Release verification failed: $($engine.FullName) is not the release engine."
+                }
+            } finally {
+                $actualStream.Dispose()
+                $expectedStream.Dispose()
+            }
+        }
+    } finally { $template.Dispose() }
+}
+
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $GameDir = Join-Path $RepoRoot "remake\game"
 $BuildDir = Join-Path $RepoRoot "build"
@@ -32,6 +56,10 @@ if (-not (Test-Path $GodotExe)) {
     throw "Godot executable not found: $GodotExe"
 }
 
+if ((Split-Path -Leaf $OutputApk) -match '^dongxiu-mahjong-\d' -and -not $Release) {
+    throw "Published APK filenames require -Release. Use a QA filename for a debug build."
+}
+
 $JavaBin = Join-Path $JavaHome "bin\java.exe"
 if (-not (Test-Path $JavaBin)) {
     throw "JDK not found: $JavaBin"
@@ -48,6 +76,13 @@ if ($javaExit -ne 0) {
 }
 
 Write-Host "[2/4] Cleaning stale Android export cache..." -ForegroundColor Cyan
+# Resolve deletion targets before cleaning generated files.
+foreach ($target in @($StaleAssetsDir, $StaleOutputsDir)) {
+    $absolute = [System.IO.Path]::GetFullPath($target)
+    if (-not $absolute.StartsWith($GameDir + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Export cache target is outside the game directory: $absolute"
+    }
+}
 if (Test-Path $StaleAssetsDir) {
     Remove-Item -Recurse -Force $StaleAssetsDir
 }
@@ -93,6 +128,9 @@ if ($BuildToolsDir) {
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($OutputApk)
 try {
+    if ($Release) {
+        Assert-ReleaseEngine $zip (Join-Path $GameDir "android\build\libs\release\godot-lib.template_release.aar")
+    }
     $names = @($zip.Entries | ForEach-Object { $_.FullName })
     $mustHave = @("TileResinSmooth", "MainLobbyBuilder", "LeaveConfirmOverlay", "PatchBoot", "UpdateManager", "UpdateDialog", "TableTheme", "CareerPanel", "TingAssistantOverlay", "StatusTelemetryBar", "MahjongNames", "FlipChickenReveal", "table-layout.json", "tile_select")
     $mustNotHave = @("LayoutDesigner", "SeatedCharacter", "character_01_seated", "assets/tests/")

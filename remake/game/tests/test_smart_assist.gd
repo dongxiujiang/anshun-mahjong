@@ -43,6 +43,9 @@ func _run() -> void:
 	check(int(seen.get("wan4", 0)) == 3, "counts own wan4 + two public discards, NEVER peeks at seat 0 hidden concealed kong")
 	check(int(seen.get("tong2", 0)) == 3, "counts public pung meld")
 	var discards := Assist.analyze_discards(fake_view, 1)
+	for value in vals:
+		var expected := {value:discards[value]} if discards.has(value) else {}
+		check(Assist.analyze_discards(fake_view, 1, value) == expected, "single selected candidate preserves complete-analysis patterns, counts and scores: " + value)
 	check(discards.has("tiao9"), "discarding tiao9 enters tenpai")
 	if discards.has("tiao9"):
 		var entry: Dictionary = discards["tiao9"]
@@ -61,6 +64,14 @@ func _run() -> void:
 	root.add_child(overlay)
 	await process_frame
 	var anchor := Rect2(Vector2(20, 650), Vector2(128, 52))
+	overlay.sync_state(fake_view, 1, -1, true, anchor)
+	check(overlay._cache_discard_analysis.is_empty(), "unselected hands do not calculate unused discard previews")
+	overlay.sync_state(fake_view, 1, 13, true, anchor)
+	check(overlay._cache_discard_analysis.size() == 1 and overlay._cache_discard_analysis.get("tiao9") == discards.get("tiao9"), "selected preview matches the original complete analysis")
+	overlay.sync_state(fake_view, 1, 0, true, anchor)
+	check(overlay._cache_discard_analysis.has("wan1") and overlay._cache_discard_analysis.wan1.is_empty(), "non-tenpai selections are cached without recalculating other candidates")
+	overlay.clear_all()
+	check(overlay._cache_discard_analysis.is_empty(), "leaving the table clears selected-preview results")
 	# 抬起 wan4（牌桌上 seat0 弃1张 + seat2 弃1张 = 已出 2 张，不含手中暗牌也不偷看暗杠）
 	overlay.sync_state(fake_view, 1, 3, true, anchor, Vector2(600, 580))
 	check(overlay._popup.visible and overlay._popup_label.text == "4万 · 已出 2 张", "lifting hand tile shows only table played count: " + overlay._popup_label.text)

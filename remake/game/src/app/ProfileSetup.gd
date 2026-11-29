@@ -127,6 +127,15 @@ func build(profile: Dictionary, first: bool) -> void:
 	_picker.focus_selected()
 
 
+func reset_values(profile: Dictionary) -> void:
+	_nickname.text = NAMES[0] if _first else str(profile.nickname)
+	_picker._select(int(profile.avatar), false)
+	_close_name_picker()
+	_name_changed(_nickname.text)
+	_error.text = ""
+	_picker.focus_selected()
+
+
 func _build_name_picker() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)

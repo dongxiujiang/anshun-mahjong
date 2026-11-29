@@ -13,7 +13,7 @@ func _run() -> void:
 	_phone.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	app=Main.instantiate();app.table_play_only=true;app._settings=Settings.new(path)
 	app._settings.save_profile("预览玩家",1)
-	app._settings.update({"directory_url":"http://127.0.0.1:1"})
+	app._settings.update({"directory_url":"http://127.0.0.1:1", "tile_back":"celadon"})
 	_phone.add_child(app)
 	check(app._screen=="connect" and app._mode=="online" and app._client.ticket.is_empty(),"phone boot opens online lobby without creating or joining a room")
 	check(app.table_play_only,"lobby boot retains phone table framing mode")
@@ -30,6 +30,22 @@ func _run() -> void:
 		var room: Dictionary = authority.discovery_info();room.host="127.0.0.1";rows.append(room)
 	app._refresh_online(rows)
 	for i in 16:await process_frame
+	var models: Array = app._online_results._world.get_children().map(func(node): return node.get_instance_id())
+	check(app.TileArt._tile_back_id == "celadon", "room previews preserve the selected tile colour for the next game")
+	var repeated: Array = rows.duplicate(true)
+	repeated.reverse()
+	app._refresh_online(repeated)
+	check(app._online_results._world.get_children().map(func(node): return node.get_instance_id()) == models,
+		"an unchanged room listing keeps its rendered tables even when packet order changes")
+	var intermediate: Array = rows.duplicate(true)
+	intermediate[0].name = "过期更新"
+	app._online_results._pressed = true
+	app._online_results.set_rooms(intermediate)
+	app._online_results.set_rooms(rows)
+	app._online_results._pressed = false
+	app._online_results._flush_pending()
+	check(app._online_results.rooms.all(func(row): return row.name != "过期更新"),
+		"the newest packet replaces a queued update even if it returns to the current room state")
 	for item in app._online_results._labels:
 		check(app._online_results._stage.get_global_rect().grow(2).encloses(item.control.get_global_rect()),"room labels and seat targets remain within their actual stage")
 	await _shot("lobby-phone-mode")

@@ -78,6 +78,13 @@ var _page_controls := {}
 var _page_panel: PanelContainer
 var _page_content: VBoxContainer
 var _page_width := 680.0
+var _menu_pages := {}
+var _transient_frame: CenterContainer
+var _lobby_identity: Button
+const MENU_FIELDS := ["_page_key", "_page_controls", "_page_panel", "_page_content", "_page_width", "_status", "_profile_setup"]
+const LOBBY_FIELDS := ["_lobby_home", "_lobby_tools", "_online_count", "_online_results", "_online_options", "_online_name", "_online_filter", "_room_number", "_directory_url", "_discard_seconds", "_response_seconds", "_lobby_update_button", "_lobby_identity"]
+const ROOM_FIELDS := ["_room_name", "_seat_choices", "_ready_button", "_room_result_button"]
+var _room_result_button: Button
 var _modal_page_key:=""
 var _modal_page_controls:={}
 var _restore_button: Button
@@ -241,6 +248,7 @@ func _ready() -> void:
 	add_child(_safe)
 	_safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_frame = CenterContainer.new()
+	_transient_frame = _frame
 	_frame.mouse_filter = MOUSE_FILTER_IGNORE
 	_safe.add_child(_frame)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -321,6 +329,10 @@ func _warm_startup_table() -> void:
 	_dice.hide()
 	_board.hide()
 	_board_world.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for screen in ["room", "settings", "career", "profile_edit" if _settings.profile_complete() else "profile_setup", "connect"]:
+		_startup_page.update_stage(96.0, "正在准备操作界面…")
+		_show(screen)
+		await RenderingServer.frame_post_draw
 	_startup_page.update_stage(100.0, "准备完成")
 	await RenderingServer.frame_post_draw
 
@@ -425,8 +437,14 @@ func _apply_sound(profile: Dictionary) -> void:
 func _apply_quality(value: String) -> void:
 	const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 	var quality := MotionConfig.set_quality(value)
+	if str(theme.get_meta("soft_finish", "")) != (quality if MotionConfig.is_soft(quality) else ""):
+		theme = UI.build()
+		var menu_skin := MainLobbyBuilder.menu_theme()
+		for control in find_children("*", "Control", true, false):
+			if control.theme and control.theme.has_meta("lobby_art"):
+				control.theme = menu_skin
 	_sound.defer_dice_until_visual_ready = DisplayServer.get_name() != "headless" and bool(MotionConfig.value("transition", "dice_audio_wait_visual", true))
-	_board_world.msaa_3d = Viewport.MSAA_2X if quality == "detail" else Viewport.MSAA_DISABLED
+	_board_world.msaa_3d = Viewport.MSAA_2X if MotionConfig.is_detail(quality) else Viewport.MSAA_DISABLED
 	var targets := [_table, _backdrop, _clock_face, _buttons, _settlement_names, _fx_stage,
 		_win_feedback, _flip_reveal, _ting_overlay, _online_results]
 	targets.append_array(_identities)
@@ -441,7 +459,7 @@ func _apply_quality(value: String) -> void:
 	for target in targets:
 		if is_instance_valid(target) and not target.is_queued_for_deletion() and target.has_method("apply_quality"):
 			# RoomBrowser already updates each of its preview tables.
-			if target is TableView and target != _table and target.quality == quality:
+			if target is TableView and target != _table and target.quality == value:
 				continue
 			target.apply_quality(quality)
 
@@ -524,6 +542,10 @@ func _show(screen: String) -> void:
 			browser._container.position = rect.position-_safe.global_position
 			browser._container.size = rect.size
 	elif screen != "settings" and is_instance_valid(_lobby_backdrop):
+		var browser: RoomBrowser = _online_results
+		if is_instance_valid(browser) and is_instance_valid(browser._container) and browser._container.get_parent() == _lobby_backdrop:
+			browser._container.reparent(browser._stage)
+			browser._container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_lobby_backdrop.queue_free()
 		_lobby_backdrop = null
 	if screen!="connect" and is_instance_valid(_room_inspector):
@@ -531,8 +553,16 @@ func _show(screen: String) -> void:
 		_room_inspector.queue_free()
 		_room_inspector = null
 	if is_instance_valid(_settings_exit):
+		if _menu_pages.get("settings", {}).get("frame") == _settings_exit:
+			UI.MotionFX.stop(_settings_exit.get_child(0))
+			if is_instance_valid(_settings_shade):
+				UI.MotionFX.stop(_settings_shade)
+				_settings_shade.queue_free()
+				_settings_shade = null
+		else:
+			_settings_exit.queue_free()
 		_settings_exit.hide()
-		_settings_exit.queue_free()
+		_settings_exit.process_mode = Node.PROCESS_MODE_DISABLED
 		_settings_exit = null
 	if _screen == "settings" and is_instance_valid(_settings_shade):
 		if screen == "settings":
@@ -591,9 +621,19 @@ func _show(screen: String) -> void:
 		get_tree().quit_on_go_back = false
 	if is_instance_valid(_directory) and screen != "connect":
 		_directory.cancel()
-	for child in _frame.get_children():
-		_frame.remove_child(child)
-		child.queue_free()
+	if _frame != _settings_exit:
+		_frame.hide()
+		_frame.process_mode = Node.PROCESS_MODE_DISABLED
+	var cached := _select_menu_frame(screen)
+	if cached.is_empty():
+		for child in _frame.get_children():
+			_frame.remove_child(child)
+			child.queue_free()
+	_frame.show()
+	_frame.process_mode = Node.PROCESS_MODE_INHERIT
+	_safe.move_child(_frame, 1 if is_instance_valid(_lobby_backdrop) else 0)
+	_frame.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	_frame.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
 	_status = null
 	_record_button = null
 	_record_status = null
@@ -621,7 +661,34 @@ func _show(screen: String) -> void:
 		_table.visible = show_table
 	if not show_table:
 		_dice.hide()
-	match screen:
+	if not cached.is_empty():
+		for field in cached.fields:
+			var value: Variant = cached.fields[field]
+			set(field, value.duplicate() if value is Dictionary else value)
+		if is_instance_valid(_status): _status.text = _status_text
+		if screen == "connect":
+			MainLobbyBuilder.refresh_lobby_identity(self)
+			_online_name.text = _settings.profile().nickname + "麻将局"
+			_online_filter.text = ""
+			_room_number.text = ""
+			_discard_seconds.value = _settings.profile().discard_seconds
+			_response_seconds.value = _settings.profile().response_seconds
+			_online_options.set_expanded(false)
+			_refresh_online(_online_rooms)
+			_set_browser_visible(_online_results.visible, false)
+			if not _startup_loading: _search_online()
+		elif screen == "room":
+			_refresh_room()
+			UI.focus_later(_ready_button)
+		elif screen in ["profile_edit", "profile_setup"]:
+			_profile_setup.reset_values(_settings.profile())
+		elif screen == "settings":
+			var profile := _settings.profile()
+			profile.merge(_settings_draft, true)
+			_settings_draft.clear()
+			_room_settings_panel.reset_values(profile, _can_edit_profile())
+			MainLobbyBuilder.refresh_settings_context(self)
+	else: match screen:
 		"home":
 			_build_home()
 		"profile_setup", "profile_edit":
@@ -656,6 +723,36 @@ func _show(screen: String) -> void:
 	_sync_transition_view()
 	_sync_telemetry()
 	_fit_safe_area()
+	_remember_menu_page(screen)
+
+
+func _select_menu_frame(screen: String) -> Dictionary:
+	if screen not in ["connect", "room", "career", "profile_edit", "profile_setup", "settings"]:
+		_frame = _transient_frame
+		return {}
+	var profile := _settings.profile()
+	var signature := var_to_bytes([profile.quality if screen == "settings" else profile, _progress.stats if screen == "career" else {}])
+	var cached: Dictionary = _menu_pages.get(screen, {})
+	if not cached.is_empty():
+		if cached.signature == signature:
+			_frame = cached.frame
+			return cached
+		cached.frame.queue_free()
+	_frame = CenterContainer.new()
+	_frame.mouse_filter = MOUSE_FILTER_IGNORE
+	_safe.add_child(_frame)
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_pages[screen] = {"frame": _frame, "signature": signature, "fields": {}}
+	return {}
+
+
+func _remember_menu_page(screen: String) -> void:
+	if not _menu_pages.has(screen): return
+	var fields := {}
+	for field in MENU_FIELDS + (LOBBY_FIELDS if screen == "connect" else ROOM_FIELDS if screen == "room" else ["_room_settings_panel"] if screen == "settings" else []):
+		var value: Variant = get(field)
+		fields[field] = value.duplicate() if value is Dictionary or value is Array else value
+	_menu_pages[screen].fields = fields
 
 
 func _sync_telemetry() -> void:
@@ -720,6 +817,21 @@ func _panel(width: float) -> VBoxContainer:
 	return content
 
 func _retire_settings_panel() -> void:
+	if _menu_pages.get("settings", {}).get("frame") == _frame:
+		var leaving := _frame
+		var shade := _settings_shade
+		_settings_exit = leaving
+		_safe.move_child(leaving, _safe.get_child_count() - 1)
+		leaving.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+		leaving.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+		UI.MotionFX.animate_modal_out(_page_panel, shade, func():
+			if is_instance_valid(leaving):
+				leaving.hide()
+				leaving.process_mode = Node.PROCESS_MODE_DISABLED
+			if is_instance_valid(shade): shade.queue_free()
+			if _settings_exit == leaving: _settings_exit = null
+		)
+		return
 	_settings_exit = Control.new()
 	_safe.add_child(_settings_exit)
 	_settings_exit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -828,6 +940,8 @@ func _open_career() -> void:
 	_show("career")
 
 func _open_profile_from_lobby() -> void:
+	_stop_room_recovery()
+	_before_settings = "connect"
 	_before_profile = "connect"
 	_show("profile_edit")
 
@@ -1261,7 +1375,9 @@ func _go_back() -> void:
 				_toggle_settlement_peek()
 			else:
 				_request_leave()
-		"room": _back_home()
+		"room":
+			if not _view.get("settlement", {}).is_empty(): _return_to_settlement()
+			else: _back_home()
 		"connect":
 			if is_instance_valid(_online_results) and _online_results.visible:
 				_set_browser_visible(false)
@@ -1337,6 +1453,18 @@ func _refresh_room() -> void:
 func _move_seat(seat: int) -> void:
 	if not _client.move_to_empty_seat(seat):
 		_set_status("暂时无法换座。")
+
+func _open_seat_picker() -> void:
+	var room: Dictionary = _view.get("room", {})
+	if _mode == "solo" or room.is_empty() or room.get("rolling", false) or int(room.phase) == Room.Phase.IN_ROUND:
+		return
+	_show("room")
+
+func _return_to_settlement() -> void:
+	var room: Dictionary = _view.get("room", {})
+	if room.is_empty() or room.get("rolling", false) or int(room.phase) == Room.Phase.IN_ROUND or _view.get("settlement", {}).is_empty():
+		return
+	_show("settlement")
 
 
 func _toggle_ready() -> void:

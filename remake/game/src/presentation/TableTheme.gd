@@ -1,15 +1,15 @@
 extends RefCounted
 ## 牌桌桌布、边框与牌背的新中式主题定义。只影响视觉材质，不改变任何牌桌物理坐标或规则。
 
-const TABLE_ORDER := ["jade_classic", "walnut_classic", "obsidian_gold", "bamboo_mist"]
-const TILE_BACK_ORDER := ["jade", "amber", "porcelain", "cinnabar"]
+const TABLE_ORDER := ["jade_classic", "walnut_classic", "obsidian_gold", "bamboo_mist", "indigo_ginkgo", "plum_lacquer"]
+const TILE_BACK_ORDER := ["jade", "amber", "porcelain", "cinnabar", "apricot_glaze", "celadon"]
 
 const TABLE_THEMES := {
 	"jade_classic": {
 		"label": "翠玉雅轩（默认）",
-		"bg": Color("#142b36"),
-		"felt_center": Color("#1e5063"),
-		"felt_edge": Color("#194657"),
+		"bg": Color("#9e988a"),
+		"felt_center": Color("#3e7d70"),
+		"felt_edge": Color("#35695f"),
 		"trim_gold": Color("#c8a862"),
 		"wood": Color("#5c3822"),
 		"wood_roughness": 0.44,
@@ -25,9 +25,9 @@ const TABLE_THEMES := {
 	},
 	"walnut_classic": {
 		"label": "胡桃古韵",
-		"bg": Color("#211c17"),
-		"felt_center": Color("#2a4d45"),
-		"felt_edge": Color("#24443d"),
+		"bg": Color("#9c8f7f"),
+		"felt_center": Color("#466f61"),
+		"felt_edge": Color("#3c5f54"),
 		"trim_gold": Color("#d0a960"),
 		"wood": Color("#693c23"),
 		"wood_roughness": 0.40,
@@ -43,9 +43,9 @@ const TABLE_THEMES := {
 	},
 	"obsidian_gold": {
 		"label": "墨韵鎏金",
-		"bg": Color("#171e22"),
-		"felt_center": Color("#283940"),
-		"felt_edge": Color("#223238"),
+		"bg": Color("#969187"),
+		"felt_center": Color("#43545f"),
+		"felt_edge": Color("#394852"),
 		"trim_gold": Color("#dfb96d"),
 		"wood": Color("#362c25"),
 		"wood_roughness": 0.36,
@@ -61,9 +61,9 @@ const TABLE_THEMES := {
 	},
 	"bamboo_mist": {
 		"label": "松竹清风",
-		"bg": Color("#182f33"),
-		"felt_center": Color("#256069"),
-		"felt_edge": Color("#20545c"),
+		"bg": Color("#aaa995"),
+		"felt_center": Color("#4f857b"),
+		"felt_edge": Color("#437269"),
 		"trim_gold": Color("#c4c99e"),
 		"wood": Color("#7a5536"),
 		"wood_roughness": 0.48,
@@ -76,6 +76,42 @@ const TABLE_THEMES := {
 		"hub_plate": Color("#173631"),
 		"hub_rim": Color("#b4bf96"),
 		"hub_glow": Color("#e8e49c"),
+	},
+	"indigo_ginkgo": {
+		"label": "霁蓝银杏",
+		"bg": Color("#b8ad97"),
+		"felt_center": Color("#4c678d"),
+		"felt_edge": Color("#3e5476"),
+		"trim_gold": Color("#d7bb76"),
+		"wood": Color("#65503e"),
+		"wood_roughness": 0.50,
+		"inlay": Color("#bca26c"),
+		"corner_metal": Color("#d0b77d"),
+		"ambient": Color("#f3f5fa"),
+		"ambient_energy": 0.56,
+		"key_color": Color("#fff6e8"),
+		"key_energy": 0.51,
+		"hub_plate": Color("#293647"),
+		"hub_rim": Color("#baa06c"),
+		"hub_glow": Color("#efd59b"),
+	},
+	"plum_lacquer": {
+		"label": "梅染漆案",
+		"bg": Color("#aaaeb0"),
+		"felt_center": Color("#855e74"),
+		"felt_edge": Color("#6e4d64"),
+		"trim_gold": Color("#d1aca1"),
+		"wood": Color("#48373a"),
+		"wood_roughness": 0.46,
+		"inlay": Color("#b68d80"),
+		"corner_metal": Color("#cba899"),
+		"ambient": Color("#f8f3f1"),
+		"ambient_energy": 0.56,
+		"key_color": Color("#faf6f3"),
+		"key_energy": 0.51,
+		"hub_plate": Color("#42313d"),
+		"hub_rim": Color("#bb9686"),
+		"hub_glow": Color("#efd1b6"),
 	},
 }
 
@@ -99,6 +135,16 @@ const TILE_BACKS := {
 		"label": "朱砂赤玉",
 		"back": Color(0.56, 0.17, 0.15, 1.0),
 		"ivory": Color(0.99, 0.96, 0.91, 1.0),
+	},
+	"apricot_glaze": {
+		"label": "杏陶暖釉",
+		"back": Color("#d58c64"),
+		"ivory": Color("#f7eddf"),
+	},
+	"celadon": {
+		"label": "月白青瓷",
+		"back": Color("#91c7bb"),
+		"ivory": Color("#eef3ef"),
 	},
 }
 

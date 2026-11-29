@@ -23,6 +23,8 @@ var _can_edit_difficulty := true
 var tabs: TabContainer
 var _operation_notice: Control
 var _previous_tab := 0
+var _profile_button: Button
+var record_controls: Control
 
 
 func build(profile: Dictionary, can_edit_profile: bool) -> void:
@@ -36,17 +38,17 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	title_col.add_theme_constant_override("separation", 2)
 	header.add_child(title_col)
 	title_col.add_child(UI.label("设置", 28, UI.GOLD_BRIGHT))
-	var boot := get_node_or_null("/root/PatchBoot")
+	var boot := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("PatchBoot")
 	var version := str(boot.effective_version) if boot != null else str(ProjectSettings.get_setting("application/config/version", "2.4.4"))
 	title_col.add_child(UI.label("牌桌外观、理牌偏好与语音音效 · v" + version, 14, UI.MUTED))
 	var update_button := UI.button("检查更新", func(): check_update_requested.emit())
 	update_button.custom_minimum_size = Vector2(116, 42)
 	header.add_child(update_button)
-	var profile_button: Button
-	if can_edit_profile:
-		profile_button = UI.button("个人资料", func(): edit_profile_requested.emit())
-		profile_button.custom_minimum_size = Vector2(124, 42)
-		header.add_child(profile_button)
+	var profile_button := UI.button("个人资料", func(): edit_profile_requested.emit())
+	_profile_button = profile_button
+	profile_button.custom_minimum_size = Vector2(124, 42)
+	header.add_child(profile_button)
+	profile_button.visible = can_edit_profile
 
 	var notice_card := PanelContainer.new()
 	notice_card.add_theme_stylebox_override("panel", UI.card(Color("#3a2912e8"), 10, 10, UI.GOLD_BORDER, 1))
@@ -79,7 +81,8 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	var theme_opt := _option_with_swatch(look_fields, "牌桌主题", "table_theme", TableTheme.table_labels(), TableTheme.TABLE_ORDER, profile.get("table_theme", "jade_classic"), true)
 	_option_with_swatch(look_fields, "牌背样式", "tile_back", TableTheme.tile_back_labels(), TableTheme.TILE_BACK_ORDER, profile.get("tile_back", "jade"), false)
 	_toggle(look_fields, "省电帧率 (30 FPS)", "power_save", profile.get("power_save", false))
-	_option(look_fields, "画质", "quality", ["流畅", "精致"], ["smooth", "detail"], profile.quality)
+	var qualities := UI.MotionFX.MotionConfig.QUALITY_LABELS
+	_option(look_fields, "画质", "quality", qualities.values(), qualities.keys(), profile.quality)
 	_toggle(look_fields, "听牌与同牌提示", "smart_hints", profile.get("smart_hints", true))
 	_toggle(look_fields, "AI出牌参谋", "teaching_enabled", profile.get("teaching_enabled", false))
 
@@ -131,6 +134,26 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	buttons.add_child(save_btn)
 	tabs.tab_changed.connect(_tab_changed)
 	UI.focus_later(profile_button if can_edit_profile else theme_opt)
+
+
+func reset_values(profile: Dictionary, can_edit_profile: bool) -> void:
+	for key in _fields:
+		if not profile.has(key): continue
+		var field: Control = _fields[key]
+		if field is OptionButton:
+			for index in field.item_count:
+				if field.get_item_metadata(index) == profile[key]:
+					field.select(index)
+					field.item_selected.emit(index)
+					break
+		elif field is CheckButton:
+			field.button_pressed = profile[key]
+		elif field is HSlider:
+			field.value = profile[key]
+	_profile_button.visible = can_edit_profile
+	_error.text = ""
+	tabs.current_tab = 0
+	UI.focus_later(_profile_button if can_edit_profile else _fields.table_theme)
 
 
 func _tab_changed(index: int) -> void:

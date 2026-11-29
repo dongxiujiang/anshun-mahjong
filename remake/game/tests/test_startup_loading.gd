@@ -24,6 +24,8 @@ func _run() -> void:
 	page.update_stage(100, "完成")
 	page.update_stage(10, "旧进度")
 	check(page.progress.value == 100, "displayed loading progress never goes backwards")
+	# Drain the threaded texture uploads before the headless test releases their owner.
+	RenderingServer.force_sync()
 	page.queue_free()
 	var path := "user://startup-test-" + str(Time.get_ticks_usec()) + ".cfg"
 	var app := Main.instantiate()

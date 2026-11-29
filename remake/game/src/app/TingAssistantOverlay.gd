@@ -230,7 +230,7 @@ static func waits_for_hand(concealed: Array, melds: Array, seen: Dictionary) -> 
 	return waits
 
 
-static func analyze_discards(round_view: Dictionary, viewer: int) -> Dictionary:
+static func analyze_discards(round_view: Dictionary, viewer: int, selected_value: String = "") -> Dictionary:
 	var players: Array = round_view.get("players", [])
 	if viewer < 0 or viewer >= players.size():
 		return {}
@@ -246,6 +246,8 @@ static func analyze_discards(round_view: Dictionary, viewer: int) -> Dictionary:
 	for face in hand:
 		var id := int(face.get("id", -1))
 		var val := str(face.get("value", ""))
+		if not selected_value.is_empty() and val != selected_value:
+			continue
 		if not Catalog.valid_value(val) or checked.has(val):
 			continue
 		if not discard_ids.is_empty() and not discard_ids.has(id):
@@ -290,7 +292,7 @@ func sync_state(round_view: Dictionary, viewer: int, selected_id: int, enabled: 
 		_cache_key = key
 		_cache_played = played_counts(round_view, viewer)
 		_cache_seen = visible_counts(round_view, viewer)
-		_cache_discard_analysis = analyze_discards(round_view, viewer) if hand.size() % 3 == 2 else {}
+		_cache_discard_analysis.clear()
 		if hand.size() % 3 == 1:
 			# 出牌后 / 非摸牌态：重新精确计算当前听牌；若换听则立即刷新，若破听则自动隐藏
 			var vals := hand.map(func(f): return str(f.get("value", "")))
@@ -332,7 +334,10 @@ func sync_state(round_view: Dictionary, viewer: int, selected_id: int, enabled: 
 	else:
 		var count := int(_cache_played.get(selected_val, 0))
 		_popup_label.text = "%s · 已出 %d 张" % [_tile_name(selected_val), count]
-		if _cache_discard_analysis.has(selected_val):
+		# Only the lifted tile's preview is visible; cache empty results as well.
+		if not _cache_discard_analysis.has(selected_val):
+			_cache_discard_analysis[selected_val] = analyze_discards(round_view, viewer, selected_val).get(selected_val, {})
+		if not _cache_discard_analysis[selected_val].is_empty():
 			var info: Dictionary = _cache_discard_analysis[selected_val]
 			var sig := "%s|%s" % [selected_val, JSON.stringify(info)]
 			if sig != _popup_tenpai_sig:

@@ -3,6 +3,7 @@ extends Control
 const Art = preload("res://src/app/CharacterArt.gd")
 const UI = preload("res://src/app/AppTheme.gd")
 
+const Finish := preload("res://src/presentation/TableFinish.gd")
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
 
@@ -20,6 +21,7 @@ var _badge_label := Label.new()
 var _source := Vector2.ZERO
 var _self_draw := false
 var _badges: PackedStringArray = PackedStringArray()
+var _finish_slip: StyleBoxTexture
 var _shadow_box: StyleBoxFlat
 var _zimo_box: StyleBoxFlat
 var _hu_box: StyleBoxFlat
@@ -29,6 +31,7 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	z_index = 20
 	hide()
+	if MotionConfig.is_soft(_quality): _finish_slip = Finish.slip(_quality)
 	var rim := Color("#e8c36b")
 	_shadow_box = UI.card(Color(0, 0, 0, 0.32), 14, 0, Color(0, 0, 0, 0), 0)
 	_zimo_box = UI.card(Color("#2b1514f0"), 14, 0, rim, 2)
@@ -52,8 +55,9 @@ func _ready() -> void:
 	resized.connect(_arrange)
 
 func apply_quality(value: String) -> void:
-	_quality = MotionConfig.normalize_quality(value)
-	if not MotionConfig.is_detail(_quality):
+	_quality = MotionConfig.preset_id(value)
+	_finish_slip = Finish.slip(_quality) if MotionConfig.is_soft(_quality) else null
+	if _finish_slip or not MotionConfig.is_detail(_quality):
 		_particles.clear()
 	_arrange()
 
@@ -80,7 +84,7 @@ func present(key: String, result: Dictionary, members: Array, source: Vector2, b
 	_last_progress = 0.0
 	progress = 0.0
 	_particles.clear()
-	if int(fx.win_particles) > 0:
+	if not _finish_slip and int(fx.win_particles) > 0:
 		var origin := _source if _source != Vector2.ZERO else _banner_rect().get_center()
 		_particles.emit_burst(origin, fx.win_particles, [Color("#ffe394"), Color("#ecc16b"), Color("#a3ddbc")])
 	modulate = Color.WHITE
@@ -131,6 +135,11 @@ func _arrange() -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	if _finish_slip:
+		var banner := _banner_rect()
+		draw_style_box(_finish_slip, banner)
+		Finish.flourish(self, _quality, _source if _source != Vector2.ZERO else banner.get_center(), 35.0, progress)
+		return
 	var fx := MotionConfig.section("fx", _quality)
 	var rings := int(fx.win_ring_count)
 	var fade := clampf((1.0 - progress) * 2.5, 0.0, 1.0)

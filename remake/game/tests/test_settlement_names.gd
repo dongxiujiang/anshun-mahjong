@@ -46,6 +46,12 @@ func _run() -> void:
 		var state: Dictionary = game.view_for("host", 100)
 		game.begin_dealer_turn(ticket.room_instance_id, 1, state.round.prompt_id, 100)
 		state = game.view_for("host", 100)
+		app._mode = "online"
+		app._view = state
+		var previous_screen: String = app._screen
+		app._open_seat_picker()
+		check(app._screen == previous_screen and not game.move_to_empty_seat("host", 2, 100), "client and authority keep seats fixed during a round")
+		app._view = {}
 		check(game.submit("host", ticket.room_instance_id, 1, state.round.prompt_id, "self_win", -1, 100), "human wins through authoritative rules and scoring")
 		var final: Dictionary = game.view_for("host", 100)
 		app._view_changed(final)
@@ -54,9 +60,18 @@ func _run() -> void:
 		_check_result(final)
 		await capture("settlement-original")
 		var immutable: Dictionary = final.settlement.duplicate(true)
+		var swap_buttons: Array = app._frame.find_children("*", "Button", true, false).filter(func(button): return button.text == "换座")
+		check(swap_buttons.size() == 1, "online settlement exposes one change-seat entry")
+		if not swap_buttons.is_empty(): swap_buttons[0].pressed.emit()
+		await process_frame
+		check(app._screen == "room" and app._room_result_button.visible, "change-seat opens the existing waiting room without leaving the session")
+		check(not app._seat_choices[2].disabled and app._seat_choices[1].disabled and app._seat_choices[0].disabled, "only empty seats can be selected")
 		check(game.move_to_empty_seat("host", 2, 110), "winner changes seat only after the round")
 		var moved: Dictionary = game.view_for("host", 110)
 		app._view_changed(moved)
+		await process_frame
+		check(app._screen == "room" and moved.room.seats[2].nickname == "结算姓名甲乙" and moved.room.seats[2].score == final.room.seats[1].score, "seat change preserves player identity and accumulated score")
+		app._room_result_button.pressed.emit()
 		await process_frame
 		_check_result(moved)
 		check(app._table.viewer == 1 and moved.seat == 2, "the historical player keeps the ended round's camera rather than rotating to a new preparation seat")

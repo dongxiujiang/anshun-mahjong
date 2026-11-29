@@ -43,10 +43,9 @@ static func build_connection(app) -> void:
 	var profile: Dictionary = app._settings.profile()
 	var title := _toolbar(content)
 	title.set_meta("page_id", "lobby_navigation")
-	var streak := int(app._progress.stats.streak)
-	var identity := UI.button("%s · %s%s" % [profile.nickname, app._progress.rank_title(),
-		" · %d连胜" % streak if streak >= 2 else ""], app._open_profile_from_lobby)
-	identity.icon = CharacterArt.avatar(profile.avatar)
+	var identity := UI.button("", app._open_profile_from_lobby)
+	app._lobby_identity = identity
+	refresh_lobby_identity(app)
 	identity.add_theme_constant_override("icon_max_width", 28)
 	identity.add_theme_font_size_override("font_size", 16)
 	title.add_child(identity)
@@ -103,12 +102,22 @@ static func build_connection(app) -> void:
 	app._directory_url = app._entry(fields, "服务地址", "HTTPS 在线房间服务")
 	app._directory_url.text = app._online_url()
 	app._add_host_clocks(fields)
+	# Attach the completed page once, so each field does not invalidate the live layout.
+	app._frame.add_child(content.get_parent())
 	app._set_browser_visible(false, false)
 	app._refresh_online(app._online_rooms)
-	if not app._directory_url.text.is_empty():
+	if not app._startup_loading and not app._directory_url.text.is_empty():
 		app._search_online()
 	if center.visible:
 		UI.MotionFX.animate_stagger_children(cards.get_children())
+
+
+static func refresh_lobby_identity(app) -> void:
+	var profile: Dictionary = app._settings.profile()
+	var streak := int(app._progress.stats.streak)
+	app._lobby_identity.text = "%s · %s%s" % [profile.nickname, app._progress.rank_title(),
+		" · %d连胜" % streak if streak >= 2 else ""]
+	app._lobby_identity.icon = CharacterArt.avatar(profile.avatar)
 
 
 
@@ -123,7 +132,6 @@ static func _lobby_page(app) -> VBoxContainer:
 	margin.theme = menu_theme()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 22 if side in ["left", "right"] else 10)
-	app._frame.add_child(margin)
 	var content := VBoxContainer.new()
 	margin.add_child(content)
 	app._page_content = content
@@ -172,7 +180,7 @@ static func _browser(app, parent: Control, hint: String) -> RoomBrowser:
 	browser.seat_selected.connect(app._select_room_seat)
 	browser.inspection_requested.connect(app._inspect_endpoint)
 	parent.add_child(browser)
-	browser.apply_quality(MotionConfig.current_quality)
+	browser.apply_quality(app._settings.profile().quality)
 	return browser
 
 
@@ -359,6 +367,9 @@ static func build_room(app) -> void:
 	app._room_name = UI.label("", 26, UI.GOLD_BRIGHT)
 	app._room_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(app._room_name)
+	app._room_result_button = UI.button("返回结算", app._return_to_settlement)
+	app._room_result_button.custom_minimum_size = Vector2(110, 42)
+	header.add_child(app._room_result_button)
 	var set_btn = UI.button("设置", app._open_settings)
 	set_btn.custom_minimum_size = Vector2(82, 42)
 	set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -432,6 +443,8 @@ static func refresh_room(app) -> void:
 	var mine = int(app._view.seat)
 	var subtitle = "%s · 房间 %s" % [MODE_NAMES.get(app._mode, ""), room.room_number]
 	app._room_name.text = subtitle
+	var in_round: bool = room.get("rolling", false) or int(room.phase) == app.Room.Phase.IN_ROUND
+	app._room_result_button.visible = not in_round and not app._view.get("settlement", {}).is_empty()
 	var dealer = int(room.get("next_dealer_seat", -1))
 	for seat in 4:
 		var member: Dictionary = room.seats[seat]
@@ -444,7 +457,7 @@ static func refresh_room(app) -> void:
 		var button = app._seat_choices[seat]
 		button.text = "%s家  %s%s\n%d 分 · %s" % [WINDS[seat], owner, dealer_text, int(member.score), badge]
 		button.icon = CharacterArt.avatar(int(member.get("avatar", 1))) if occupied else null
-		button.disabled = occupied
+		button.disabled = occupied or in_round
 		if seat == mine:
 			button.add_theme_stylebox_override("disabled", UI.elevated_card(Color("#193b30"), 12, 10, UI.GOLD_BORDER, 2, 4 if MotionConfig.value("panel", "shadow_enabled") else 0))
 		elif occupied and member.ready:
@@ -468,9 +481,9 @@ static func refresh_room(app) -> void:
 static func build_profile_setup(app, first: bool) -> void:
 	var editor = ProfileSetup.new()
 	editor.theme=menu_theme()
-	app._frame.add_child(editor)
 	editor.resized.connect(app._queue_hud_layout)
 	editor.build(app._settings.profile(), first)
+	app._frame.add_child(editor)
 	app._profile_setup = editor
 	editor.cancelled.connect(func(): app._show(app._before_profile))
 	editor.saved.connect(func(nickname, avatar):
@@ -494,11 +507,11 @@ static func build_settings(app) -> void:
 	var content = app._panel(960)
 	var settings_view = SettingsPanel.new()
 	app._room_settings_panel = settings_view
-	content.add_child(settings_view)
 	var profile = app._settings.profile()
 	profile.merge(app._settings_draft, true)
 	app._settings_draft.clear()
 	settings_view.build(profile, app._can_edit_profile())
+	content.add_child(settings_view)
 	settings_view.check_update_requested.connect(app._open_update_dialog.bind(true))
 	app._sync_room_settings()
 	settings_view.edit_profile_requested.connect(func():
@@ -544,9 +557,22 @@ static func build_settings(app) -> void:
 		app._close_settings()
 		app._request_teaching()
 	)
-	if not app._view.is_empty() and int(app._view.room.round_number) > 0:
-		settings_view.content.add_child(app._record_controls())
+	refresh_settings_context(app)
 	app._add_status(settings_view.content)
+
+
+static func refresh_settings_context(app) -> void:
+	var settings_view: SettingsPanel = app._room_settings_panel
+	if is_instance_valid(settings_view.record_controls):
+		settings_view.content.remove_child(settings_view.record_controls)
+		settings_view.record_controls.queue_free()
+		settings_view.record_controls = null
+	if not app._view.is_empty() and int(app._view.room.round_number) > 0:
+		settings_view.record_controls = app._record_controls()
+		settings_view.content.add_child(settings_view.record_controls)
+		if is_instance_valid(app._status) and app._status.get_parent() == settings_view.content:
+			settings_view.content.move_child(settings_view.record_controls, app._status.get_index())
+	app._sync_room_settings()
 	app._sync_settings_operation()
 
 
@@ -698,7 +724,7 @@ static func build_settlement(app) -> void:
 	var final_view = SettlementView.new()
 	app._frame.add_child(final_view)
 	var record = app._record_controls() if not app.table_play_only and int(result.get("viewer_seat", -1)) >= 0 else null
-	final_view.show_result(result, app._mode, app._request_leave, app._prepare_next_round, record, app.table_play_only, app._toggle_settlement_peek)
+	final_view.show_result(result, app._mode, app._request_leave, app._prepare_next_round, record, app.table_play_only, app._toggle_settlement_peek, app._open_seat_picker)
 	app._next_round_button = final_view.next_button
 	if app.table_play_only:
 		final_view.minimum_size_changed.connect(app._queue_hud_layout)

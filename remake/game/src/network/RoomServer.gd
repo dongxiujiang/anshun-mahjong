@@ -68,7 +68,7 @@ func _heartbeat() -> void:
 	file.store_string(JSON.stringify(info))
 	file.close()
 	if DirAccess.rename_absolute(tmp, _status_path) != OK:
-		_close()
+		# A reader can briefly block replacement on Windows; retry the next heartbeat.
 		return
 	_last_info = info
 	_last_write = now

@@ -4,6 +4,7 @@ extends Control
 
 const UI := preload("res://src/app/AppTheme.gd")
 
+const Finish := preload("res://src/presentation/TableFinish.gd")
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
 
@@ -63,6 +64,7 @@ var _quality := MotionConfig.current_quality
 var _fx := MotionConfig.section("fx", _quality)
 var _particles := MotionFX.ParticlePool.new()
 var _slot_boxes: Array[Dictionary] = []
+var _finish_slip: StyleBoxTexture
 var _banner_box: StyleBoxFlat
 var _bursts: Array[Dictionary] = []
 var _banner := {}
@@ -76,13 +78,15 @@ func _ready() -> void:
 			"card": UI.card(Color.TRANSPARENT, 12, 0, Color.TRANSPARENT, 1),
 			"stripe": UI.card(Color.TRANSPARENT, 2, 0, Color.TRANSPARENT, 0),
 		})
+	if MotionConfig.is_soft(_quality): _finish_slip = Finish.slip(_quality)
 	_banner_box = UI.card(Color.TRANSPARENT, 10, 0, Color.TRANSPARENT, 1)
 	_sync_process_state()
 
 func apply_quality(value: String) -> void:
-	_quality = MotionConfig.normalize_quality(value)
+	_quality = MotionConfig.preset_id(value)
 	_fx = MotionConfig.section("fx", _quality)
-	if int(_fx.callout_particles) == 0:
+	_finish_slip = Finish.slip(_quality) if MotionConfig.is_soft(_quality) else null
+	if _finish_slip or int(_fx.callout_particles) == 0:
 		_particles.clear()
 	_sync_process_state()
 	queue_redraw()
@@ -119,7 +123,7 @@ func play_action(kind: String, rel_seat: int = 0, subtitle: String = "") -> void
 		"duration": float(_fx.callout_duration) * (1.15 if kind in ["charge_chicken", "burn_chicken"] else 1.0),
 	})
 	var count := int(_fx.callout_particles)
-	if count > 0:
+	if count > 0 and not _finish_slip:
 		_particles.emit_burst(_anchor_for_seat(seat), count, [style.accent, style.ink, Color("#ffe394")], 55.0, 145.0, 0.28, 0.52, 110.0)
 	set_process(true)
 	queue_redraw()
@@ -192,6 +196,17 @@ func _draw_callout(item: Dictionary, idx: int) -> void:
 	var style: Dictionary = item.style
 	var fill: Color = style.fill
 	var accent: Color = style.accent
+	if _finish_slip:
+		draw_set_transform(center, 0, Vector2.ONE)
+		_finish_slip.modulate_color.a = alpha
+		draw_style_box(_finish_slip, rect)
+		Finish.flourish(self, _quality, Vector2(0, rect.position.y + 6), 28, t, alpha)
+		var x := -0.5 * (title.get_size().x + (sub.get_size().x + 9.0 if sub else 0.0))
+		title.draw(get_canvas_item(), Vector2(x, -title.get_size().y * 0.5), Color(Finish.PEARL, alpha))
+		if sub:
+			sub.draw(get_canvas_item(), Vector2(x + title.get_size().x + 9.0, -sub.get_size().y * 0.5), Color("#d2dcca", alpha))
+		draw_set_transform(Vector2.ZERO)
+		return
 	var glow := bool(_fx.callout_glow)
 	if glow:
 		boxes.shadow.bg_color = Color(0, 0, 0, 0.28 * alpha)
@@ -223,5 +238,10 @@ func _draw_banner(banner: Dictionary) -> void:
 	var rect := Rect2((size.x - box_w) * 0.5, clampf(size.y * 0.145, 76.0, 118.0), box_w, 30.0)
 	_banner_box.bg_color = Color(0.07, 0.17, 0.14, 0.90 * alpha)
 	_banner_box.border_color = Color(0.84, 0.70, 0.38, 0.72 * alpha)
-	draw_style_box(_banner_box, rect)
+	if _finish_slip:
+		_finish_slip.modulate_color.a = alpha
+		draw_style_box(_finish_slip, rect)
+		Finish.flourish(self, _quality, Vector2(rect.get_center().x, rect.position.y), 22, t, alpha)
+	else:
+		draw_style_box(_banner_box, rect)
 	line.draw(get_canvas_item(), rect.get_center() - line.get_size() * 0.5, Color(0.97, 0.91, 0.74, alpha))

@@ -24,7 +24,26 @@ def status(url, payload=None):
         return exc.code, json.load(exc)
 
 
+def check_snapshot_retries():
+    with tempfile.TemporaryDirectory() as runtime:
+        path = Path(runtime) / "heartbeat.room.json"
+        valid = '{"number":"4291"}'
+        path.write_text(valid, encoding="utf-8")
+        for transient in (FileNotFoundError("replacement in progress"), json.JSONDecodeError("partial snapshot", "", 0)):
+            with patch.object(Path, "read_text", side_effect=[transient, valid]) as reader:
+                assert RoomDirectory._snapshot(path) == {"number": "4291"}
+                assert reader.call_count == 2
+        with patch.object(Path, "read_text", side_effect=PermissionError("still unavailable")) as reader:
+            assert RoomDirectory._snapshot(path) is None and reader.call_count == 3
+        old = time.time() - 30
+        os.utime(path, (old, old))
+        with patch.object(Path, "read_text", side_effect=AssertionError("expired state must not be used")):
+            assert RoomDirectory._snapshot(path) is None
+    print("Heartbeat reads retry transient replacement; persistent errors and stale auth still fail closed.", flush=True)
+
+
 def run(godot, observe_grace):
+    check_snapshot_retries()
     project = Path(__file__).resolve().parents[1] / "game"
     with tempfile.TemporaryDirectory() as runtime:
         directory = RoomDirectory(godot, project, runtime, "127.0.0.1", first_port=0, max_rooms=3)

@@ -2,6 +2,7 @@ extends RefCounted
 ## 新中式雅致国风主题：深翠玉石 + 紫檀胡桃 + 暖鎏金描边与柔和投影层次。
 
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
+const Finish := preload("res://src/presentation/TableFinish.gd")
 
 const INK := Color("#f7f0df")
 const MUTED := Color("#b8c4b6")
@@ -66,6 +67,18 @@ static func build() -> Theme:
 	result.set_stylebox("slider", "HSlider", card(Color("#0e1f1a"), 4, 4, Color("#3f6052"), 1))
 	result.set_stylebox("grabber_area", "HSlider", card(Color("#c89f50"), 4, 4, GOLD_BRIGHT, 1))
 	result.set_stylebox("grabber_area_highlight", "HSlider", card(Color("#e6bc66"), 4, 4, GOLD_BRIGHT, 1))
+	if MotionFX.MotionConfig.is_soft():
+		result.set_meta("soft_finish", MotionFX.MotionConfig.current_quality)
+		for kind in ["Button", "OptionButton", "CheckButton", "PrimaryButton"]:
+			for state in result.get_stylebox_list(kind):
+				var box := result.get_stylebox(state, kind) as StyleBoxFlat
+				if not box or state == &"focus": continue
+				var tint := Color.WHITE
+				match state:
+					&"hover", &"hover_pressed": tint = Color("#fff0c8")
+					&"pressed": tint = Color("#c2c8b0")
+					&"disabled": tint = Color("#85928d")
+				result.set_stylebox(state, kind, Finish.slip(MotionFX.MotionConfig.current_quality, box.get_content_margin(SIDE_LEFT), tint))
 	return result
 
 
@@ -102,9 +115,14 @@ static func menu_theme() -> Theme:
 	result.set_stylebox("normal", "PrimaryButton", elevated_card(Color("#e5b459"), 13, 12, Color("#ffe195"), 1, 5))
 	result.set_stylebox("hover", "PrimaryButton", elevated_card(Color("#f0c26b"), 13, 12, Color("#fff0be"), 1, 6))
 	result.set_stylebox("pressed", "PrimaryButton", card(Color("#c4933f"), 13, 12, Color("#ffe195"), 1))
+	if MotionFX.MotionConfig.is_soft():
+		for key in ["normal", "hover", "pressed"]:
+			var tint := Color("#e2c7a3") if key == "pressed" else Color.WHITE
+			result.set_stylebox(key, "PrimaryButton", Finish.slip(MotionFX.MotionConfig.current_quality, 12, tint))
 	for state in ["normal", "hover", "pressed", "focus"]:
 		var key: String = "font_color" if state == "normal" else "font_" + str(state) + "_color"
-		result.set_color(key, "PrimaryButton", Color("#1b251c"))
+		result.set_color(key, "PrimaryButton", Finish.PEARL if MotionFX.MotionConfig.is_soft() else Color("#1b251c"))
+	result.set_meta("lobby_art", true)
 	return result
 
 

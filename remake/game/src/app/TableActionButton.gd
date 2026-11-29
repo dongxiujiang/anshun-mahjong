@@ -1,5 +1,6 @@
 extends Button
 ## 新中式玉石鎏金圆形操作按钮；合法动作仍严格来自权威下发。
+const Finish := preload("res://src/presentation/TableFinish.gd")
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
 const BURST_SIZE := 8
@@ -37,7 +38,7 @@ func configure(kind: String, title: String, callback: Callable) -> void:
 	_sync_processing()
 
 func apply_quality(value: String) -> void:
-	var next := MotionConfig.normalize_quality(value)
+	var next := MotionConfig.preset_id(value)
 	if quality == next:
 		return
 	quality = next
@@ -45,7 +46,7 @@ func apply_quality(value: String) -> void:
 	MotionFX.stop(self)
 	_apply_pose(Vector2.RIGHT)
 	self_modulate.a = 1.0
-	if not _spec.particles_enabled and _particles:
+	if (MotionConfig.is_soft(quality) or not _spec.particles_enabled) and _particles:
 		_particles.clear()
 	_sync_processing()
 
@@ -77,8 +78,19 @@ func _apply_pose(value: Vector2) -> void:
 	queue_redraw()
 
 func _burst() -> void:
-	if disabled or not is_visible_in_tree() or not _spec.particles_enabled:
+	if disabled or not is_visible_in_tree(): return
+	if MotionConfig.is_soft(quality):
+		var row := get_parent() as CanvasItem
+		var hud := row.get_parent() as CanvasItem if row else null
+		if hud:
+			var echo := FinishEcho.new()
+			echo.quality = quality
+			echo.span = minf(size.x, size.y) * 0.48
+			var origin := hud.get_global_transform().affine_inverse() * get_global_transform() * (size * 0.5)
+			echo.position = origin
+			hud.add_child(echo, false, Node.INTERNAL_MODE_BACK)
 		return
+	if not _spec.particles_enabled: return
 	if not _particles:
 		_particles = MotionFX.ParticlePool.new()
 	_particles.emit_burst(size * 0.5, BURST_SIZE, BURST_COLORS)
@@ -96,6 +108,21 @@ func _exit_tree() -> void:
 			var pose := hud.get_global_transform().affine_inverse() * get_global_transform()
 			BurstTail.finish_on_hud.call_deferred(weakref(hud), pose, _particles)
 			_particles = null
+
+class FinishEcho extends Node2D:
+	var quality := ""
+	var span := 0.0
+	var elapsed := 0.0
+
+	func _process(delta: float) -> void:
+		elapsed += delta
+		if elapsed >= 0.32 or not is_visible_in_tree() or MotionConfig.current_quality != quality:
+			queue_free()
+		else:
+			queue_redraw()
+
+	func _draw() -> void:
+		Finish.flourish(self, quality, Vector2.ZERO, span, elapsed / 0.32)
 
 class BurstTail extends Node2D:
 	var pool: MotionFX.ParticlePool
@@ -152,7 +179,14 @@ func _draw() -> void:
 		base = base.darkened(0.18)
 	elif is_hovered():
 		base = base.lightened(0.14)
-	if quality == "smooth":
+	if MotionConfig.is_soft(quality):
+		var tint := Color.WHITE
+		if disabled: tint = Color("#89918a")
+		elif is_pressed(): tint = Color("#c3bba3")
+		elif action in ["win", "self_win"]:
+			tint = Color("#ffd4b3") if quality == "soft_smooth" else Color("#ffb5c8").lerp(Color("#f9dfbd"), 0.5 + 0.5 * sin(_pulse))
+		Finish.token(self, quality, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), tint)
+	elif quality == "smooth":
 		draw_circle(center + Vector2(0, 2.0), radius, Color(0, 0, 0, 0.14))
 		draw_circle(center, radius, base)
 		draw_arc(center, radius - 0.6, 0, TAU, 48, base.lightened(0.32), 1.2, true)
@@ -186,7 +220,10 @@ func _draw() -> void:
 	if quality == "detail":
 		draw_string(font, baseline + Vector2(0.8, 1.8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.10, 0.05, 0.02, 0.75))
 		draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.18, 0.09, 0.04, 0.72))
-	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color("#fff8e3") if not disabled else Color("#bcc3be"))
+	var ink := Color("#fff8e3") if not disabled else Color("#bcc3be")
+	if quality == "soft_smooth":
+		ink = Finish.VERMILION if action in ["win", "self_win", "ready"] else Finish.INK
+	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 	if icon:
 		var image_size := Vector2(20, 26) * visual_scale
 		draw_texture_rect(icon, Rect2(center + Vector2(-10, 12) * visual_scale, image_size), false)

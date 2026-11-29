@@ -1,8 +1,11 @@
 extends Control
 ## 新中式茶馆氛围背景：深翠玉石径向漫光 + 极简暗金回纹边角装饰。零外部贴图、零卡顿。
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
+const Finish := preload("res://src/presentation/TableFinish.gd")
 static var _jade_glow: GradientTexture2D
 var _detail: bool = MotionConfig.value("fx", "backdrop_detail")
+var _soft := false
+var _finish_panel: StyleBoxTexture
 
 func _ready() -> void:
 	apply_quality(MotionConfig.current_quality)
@@ -12,14 +15,21 @@ func _ready() -> void:
 
 func apply_quality(value: String) -> void:
 	var detail: bool = MotionConfig.value("fx", "backdrop_detail", false, value)
-	if detail != _detail:
+	var soft := MotionConfig.is_soft(value)
+	if detail != _detail or soft != _soft:
 		_detail = detail
+		_soft = soft
+		_finish_panel = Finish.slip(value) if soft else null
 		queue_redraw()
 
 func _draw() -> void:
 	if size.x < 2.0 or size.y < 2.0:
 		return
 	var outer := Rect2(Vector2(10.0, 10.0), size - Vector2(20.0, 20.0))
+	if _soft:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("#2a3232") if not _detail else Color("#12222c"))
+		draw_style_box(_finish_panel, outer)
+		return
 	if not _detail:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#0b1c17"), true)
 		draw_rect(outer, Color(0.78, 0.64, 0.35, 0.18), false, 1.0)

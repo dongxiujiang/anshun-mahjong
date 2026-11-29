@@ -8,6 +8,7 @@ const TableTheme := preload("res://src/presentation/TableTheme.gd")
 const Tiles := preload("res://src/anshun/scoring/Tiles.gd")
 const Catalog := preload("res://src/domain/TileCatalog.gd")
 
+const Finish := preload("res://src/presentation/TableFinish.gd")
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
 
@@ -34,6 +35,8 @@ var _auto_hint_label: Label
 var _progress_track := PanelContainer.new()
 var _progress_fill := ColorRect.new()
 var _tween: Tween
+var _classic_panel: StyleBoxFlat
+var _finish_phase := 1.0
 var _face_box: StyleBoxFlat
 var _back_box: StyleBoxFlat
 
@@ -49,7 +52,8 @@ func _ready() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card.add_theme_stylebox_override("panel", UI.elevated_card(Color("#0d261ef0"), 18, 18, Color("#e4bf68"), 2, 14))
+	_classic_panel = UI.elevated_card(Color("#0d261ef0"), 18, 18, Color("#e4bf68"), 2, 14)
+	_card.add_theme_stylebox_override("panel", _classic_panel)
 	_card.custom_minimum_size = Vector2(368, 0)
 	center.add_child(_card)
 
@@ -142,26 +146,28 @@ func _ready() -> void:
 	_fx_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fx_overlay)
 	_fx_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_fx_overlay.draw.connect(_particles.draw.bind(_fx_overlay))
+	_fx_overlay.draw.connect(_draw_reveal_fx)
 	apply_quality(_quality)
 	set_process(false)
 
 
 func apply_quality(value: String) -> void:
-	_quality = MotionConfig.normalize_quality(value)
+	var previous := _quality
+	_quality = MotionConfig.preset_id(value)
 	var shadow := 14 if MotionConfig.value("panel", "shadow_enabled", false, _quality) else 0
-	if _card.has_theme_stylebox_override("panel"):
-		var box: StyleBoxFlat = _card.get_theme_stylebox("panel")
-		box.shadow_size = shadow
+	if _classic_panel:
+		_classic_panel.shadow_size = shadow
+		_card.add_theme_stylebox_override("panel", Finish.slip(_quality, 18) if MotionConfig.is_soft(_quality) else _classic_panel)
 	if _face_box:
 		_face_box.shadow_size = 6 if shadow > 0 else 0
 	if _back_box:
 		_back_box.shadow_size = 6 if shadow > 0 else 0
-	if not MotionConfig.is_detail(_quality):
+	if previous != _quality or not MotionConfig.is_detail(_quality):
 		_clear_particles()
 
 
 func _clear_particles() -> void:
+	_finish_phase = 1.0
 	_particles.clear()
 	set_process(false)
 	if _fx_overlay:
@@ -169,7 +175,11 @@ func _clear_particles() -> void:
 
 
 func _process(delta: float) -> void:
-	set_process(_particles.step(delta))
+	if _finish_phase < 1.0:
+		_finish_phase = minf(1.0, _finish_phase + delta / 0.45)
+		set_process(_finish_phase < 1.0)
+	else:
+		set_process(_particles.step(delta))
 	_fx_overlay.queue_redraw()
 
 
@@ -196,7 +206,21 @@ func _set_progress(ratio: float) -> void:
 	_progress_fill.custom_minimum_size.x = maxf(0.0, 218.0 * clampf(ratio, 0.0, 1.0))
 
 
+func _draw_reveal_fx() -> void:
+	if MotionConfig.is_soft(_quality):
+		if _finish_phase < 1.0:
+			var card := _flip_tile_card.get_global_rect()
+			var pos := _fx_overlay.get_global_transform().affine_inverse() * Vector2(card.get_center().x, card.position.y + 4.0)
+			Finish.flourish(_fx_overlay, _quality, pos, 27.0, _finish_phase)
+	else:
+		_particles.draw(_fx_overlay)
+
+
 func _burst_reveal_particles(has_gold_chicken: bool, fx: Dictionary) -> void:
+	if MotionConfig.is_soft(_quality):
+		_finish_phase = 0.0
+		set_process(true)
+		return
 	var count := int(fx.flip_particles) if has_gold_chicken else mini(8, int(fx.flip_particles))
 	if count <= 0:
 		return

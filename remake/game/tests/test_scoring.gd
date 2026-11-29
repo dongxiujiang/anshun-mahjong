@@ -13,6 +13,7 @@ func _initialize() -> void:
 	_details_example()
 	_dead_wait()
 	_first_chicken()
+	_chicken_ids_and_kong_base()
 	_burned_debts()
 	_three_winners()
 	_fee_combinations()
@@ -195,6 +196,30 @@ func _first_chicken() -> void:
 			_check(ordinary.size() == 1 and absf(ordinary[0].amount) == (4.0 if gold else 2.0),
 				"later ordinary chicken still scores its original discard")
 			_verify_ledger(later)
+
+func _chicken_ids_and_kong_base() -> void:
+	var facts := _facts(["t111 w111222333 b11", "", "", ""])
+	facts.players[0].concealed_ids = range(14)
+	facts.players[0].discards = ["tiao1"]
+	facts.players[0].discard_ids = [50]
+	facts.round_meta = {"winners":[0],"self_draw":true,"flip_tile":"wan9","charge_chickens":{"tiao1":{"owner":0,"location":"discard","discard_id":50}}}
+	var score := Score.settle(facts)
+	var chickens: Array = score.items[0].filter(func(item): return item.kind in ["charge","chicken"] and item.tiles.has("tiao1"))
+	_check(chickens.size() == 4 and chickens.filter(func(item):return item.kind == "charge" and item.tile_ids == [50] and item.amount == 4.0).size() == 1,
+		"charge tile scores once as +4, separate from the other three actual copies")
+	_check(chickens.filter(func(item):return item.kind == "chicken").all(func(item):return not item.tile_ids.has(50) and item.amount == 2.0), "charge ID is never counted again as an ordinary chicken")
+	for tile in ["tiao1","tong8"]:
+		for kind in ["exposed","concealed","add_kong"]:
+			facts = _facts(["t234 w123 b12322", "", "", ""])
+			facts.players[0].concealed_ids = range(11)
+			facts.players[0].melds = [_kong(tile,kind,1 if kind != "concealed" else -1)]
+			facts.round_meta = {"winners":[0],"self_draw":true,"flip_tile":"wan9","charge_chickens":{tile:{"owner":0,"location":"meld","discard_id":99}}}
+			score = Score.settle(facts)
+			chickens = score.items[0].filter(func(item):return item.kind in ["charge","chicken"] and item.tiles.has(tile))
+			_check(chickens.size() == 1 and chickens[0].kind == "chicken" and chickens[0].amount == 8.0 and chickens[0].tile_ids == [96,97,98,99], "a chicken kong has exactly four ordinary copies, with no additional charge-chicken item")
+			var bases: Array = score.items[0].filter(func(item):return item.kind == "kong_base")
+			_check(bases.size() == 1 and bases[0].amount == 4.0 and bases[0].kong_kind == kind, "the separate +4 is one kong fee rather than another chicken fee")
+			_verify_ledger(score)
 
 func _burned_debts() -> void:
 	var facts := _facts(["w14 t9 b2", "w12345699 t234 b234", "w1234569 t234 b234", ""])

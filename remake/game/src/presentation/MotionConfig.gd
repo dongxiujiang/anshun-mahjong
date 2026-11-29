@@ -1,5 +1,7 @@
 extends RefCounted
 
+const QUALITY_LABELS := {"smooth": "流畅", "detail": "精致", "soft_smooth": "柔光·流畅", "soft_detail": "柔光·精致"}
+
 const SPRING_RESPONSE := 0.24
 const SPRING_DAMPING := 0.72
 const PARTICLE_CAPACITY := 36
@@ -270,26 +272,65 @@ const PRESETS := {
 	},
 }
 
+# Soft finishes share gameplay timing with the original presets. Merge once, outside the draw loop.
+const SOFT_OVERRIDES := {
+	"soft_smooth": {
+		"button": {"press_scale": 0.975, "ease_trans": Tween.TRANS_SINE},
+		"action_button": {"enter_from_scale": 0.96, "press_scale": 0.97, "enter_trans": Tween.TRANS_SINE},
+		"turn_clock": {"show_from_scale": 0.97},
+		"player_badge": {"press_scale": 0.985},
+		"panel": {"screen_in_offset_y": 4.0, "modal_from_scale": 0.985, "backdrop_alpha": 0.48},
+		"overlay": {"toast_offset_y": -3.0, "popup_offset_y": 3.0},
+		"tile": {"discard_arc_h": 0.28, "draw_arc_h": 0.32, "chicken_arc_h": 0.44, "add_kong_arc_h": 0.62, "opening_trans": Tween.TRANS_SINE},
+		"transition": {"high_y_mult": 1.03},
+		"fx": {"flip_from_scale": 0.98, "ripple_enabled": true, "decorative_light": 0.78},
+	},
+	"soft_detail": {
+		"button": {"press_scale": 0.958, "hover_scale": 1.012, "release_trans": Tween.TRANS_SINE},
+		"action_button": {"enter_from_scale": 0.89, "press_scale": 0.95, "release_trans": Tween.TRANS_CUBIC, "press_y_offset": 1.0},
+		"turn_clock": {"show_from_scale": 0.90, "urgent_pulse_hz": 4.2},
+		"player_badge": {"turn_scale": 1.012, "press_scale": 0.975},
+		"panel": {"screen_in_offset_y": 9.0, "modal_from_scale": 0.96, "modal_in_trans": Tween.TRANS_CUBIC, "backdrop_alpha": 0.53},
+		"overlay": {"toast_offset_y": -8.0, "popup_offset_y": 6.0, "drag_ready_scale": 1.025},
+		"tile": {"discard_arc_h": 0.44, "draw_arc_h": 0.49, "chicken_arc_h": 0.66, "add_kong_arc_h": 0.81, "settle_flip_trans": Tween.TRANS_CUBIC},
+		"transition": {"high_y_mult": 1.10},
+		"fx": {"callout_particles": 0, "win_particles": 0, "flip_particles": 0, "flip_from_scale": 0.92, "shake_scale": 0.48, "decorative_light": 0.84},
+	},
+}
+static var _soft_presets := {}
 static var current_quality := "detail"
 # Pools discard particles from earlier detail sessions, even if they missed a frame.
 static var particle_generation := 0
 
 static func normalize_quality(value: String) -> String:
-	return "detail" if value == "detail" else "smooth"
+	return "detail" if value in ["detail", "soft_detail"] else "smooth"
+
+static func preset_id(value: String) -> String:
+	return value if QUALITY_LABELS.has(value) else "smooth"
 
 static func set_quality(value: String) -> String:
-	var quality := normalize_quality(value)
-	if current_quality != quality and quality == "smooth":
+	var quality := preset_id(value)
+	if current_quality != quality:
 		particle_generation += 1
 	current_quality = quality
 	return quality
 
 static func is_detail(value: String = "") -> bool:
-	return (current_quality if value.is_empty() else normalize_quality(value)) == "detail"
+	return normalize_quality(current_quality if value.is_empty() else value) == "detail"
+
+static func is_soft(value: String = "") -> bool:
+	return SOFT_OVERRIDES.has(current_quality if value.is_empty() else value)
 
 static func section(category: String, quality_override: String = "") -> Dictionary:
-	var quality := current_quality if quality_override.is_empty() else normalize_quality(quality_override)
-	return PRESETS[quality].get(category, {})
+	var quality := current_quality if quality_override.is_empty() else preset_id(quality_override)
+	if PRESETS.has(quality):
+		return PRESETS[quality].get(category, {})
+	if not _soft_presets.has(quality):
+		var preset: Dictionary = PRESETS[normalize_quality(quality)].duplicate(true)
+		for key in SOFT_OVERRIDES[quality]:
+			preset[key].merge(SOFT_OVERRIDES[quality][key], true)
+		_soft_presets[quality] = preset
+	return _soft_presets[quality].get(category, {})
 
 static func value(category: String, key: String, fallback: Variant = null, quality_override: String = "") -> Variant:
 	return section(category, quality_override).get(key, fallback)

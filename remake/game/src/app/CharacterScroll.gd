@@ -23,7 +23,7 @@ func _ready() -> void:
 	visibility_changed.connect(_cancel_gesture)
 
 func apply_quality(value: String) -> void:
-	quality = MotionConfig.normalize_quality(value)
+	quality = MotionConfig.preset_id(value)
 	if not MotionConfig.is_detail(quality):
 		_stop_inertia()
 

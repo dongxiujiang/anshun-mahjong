@@ -28,8 +28,8 @@ var quality := "smooth"
 var empty_hint := "创建房间邀请好友开桌"
 
 func apply_quality(value: String) -> void:
-	quality = "detail" if value == "detail" else "smooth"
-	_viewport.msaa_3d = Viewport.MSAA_2X if quality == "detail" else Viewport.MSAA_DISABLED
+	quality = value if MotionConfig.QUALITY_LABELS.has(value) else "smooth"
+	_viewport.msaa_3d = Viewport.MSAA_2X if MotionConfig.is_detail(quality) else Viewport.MSAA_DISABLED
 	for child in _world.get_children():
 		if child is Table:
 			child.apply_quality(quality)
@@ -76,20 +76,23 @@ func _ready() -> void:
 	_rebuild()
 
 func set_rooms(rows: Array) -> void:
+	var next := rows.duplicate(true)
+	next.sort_custom(func(a, b):
+		if (int(a.players) < 4) != (int(b.players) < 4):
+			return int(a.players) < 4
+		return str(a.number) < str(b.number))
 	if _pressed:
-		_pending = rows.duplicate(true)
+		_pending = next
 		_has_pending = true
+		return
+	if next == rooms:
 		return
 	if _page_motion:
 		_page_motion.kill()
 		_stage.modulate.a = 1.0
 		UI.MotionFX.stop(_stage)
 		_stage.offset_transform_position = Vector2.ZERO
-	rooms = rows.duplicate(true)
-	rooms.sort_custom(func(a, b):
-		if (int(a.players) < 4) != (int(b.players) < 4):
-			return int(a.players) < 4
-		return str(a.number) < str(b.number))
+	rooms = next
 	page = mini(page, maxi(0, (rooms.size() - 1) / 2))
 	if is_node_ready():
 		_rebuild()
@@ -134,6 +137,8 @@ func _rebuild() -> void:
 func _build_room(room: Dictionary, center: Vector3) -> void:
 	var table := Table.new()
 	table.frame_camera_enabled = false
+	# Miniature tables share the live tile materials.
+	table._tile_back_id = Table.TileArt._tile_back_id
 	table.set_meta("room_number", str(room.number))
 	_world.add_child(table)
 	table.camera.current = false

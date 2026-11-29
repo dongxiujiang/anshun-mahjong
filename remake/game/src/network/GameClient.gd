@@ -356,6 +356,7 @@ func _dispatch(connection_id: String, packet: Dictionary) -> bool:
 
 func _on_peer_connected(peer_id: int) -> void:
 	if _server:
+		_peer.get_peer(peer_id).set_timeout(32, 5000, CONNECT_TIMEOUT_MS)
 		_peer_connections[peer_id] = "net-" + _new_id()
 
 func _can_send_to(peer_id: int) -> bool:
@@ -376,6 +377,7 @@ func _on_connected() -> void:
 	if _peer != null:
 		var remote: ENetPacketPeer = _peer.get_peer(1)
 		if remote != null:
+			remote.set_timeout(32, 5000, CONNECT_TIMEOUT_MS)
 			remote.ping_interval(1500)
 			remote.ping()
 	if _inspecting:

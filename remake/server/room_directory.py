@@ -96,13 +96,16 @@ class RoomDirectory:
 
     @staticmethod
     def _snapshot(path):
-        try:
-            if time.time() - path.stat().st_mtime > HEARTBEAT_TTL:
-                return None
-            state = json.loads(path.read_text(encoding="utf-8"))
-            return state if isinstance(state, dict) else None
-        except (OSError, ValueError):
-            return None
+        for attempt in range(3):
+            try:
+                if time.time() - path.stat().st_mtime > HEARTBEAT_TTL:
+                    return None
+                state = json.loads(path.read_text(encoding="utf-8"))
+                return state if isinstance(state, dict) else None
+            except (OSError, ValueError):
+                if attempt < 2:
+                    time.sleep(0.001)
+        return None
 
     def _state(self, path):
         try:
@@ -314,6 +317,7 @@ class RoomDirectory:
 
 class HttpServer(ThreadingHTTPServer):
     daemon_threads = False
+    request_queue_size = 32
 
     def __init__(self, address, directory, trusted_proxies=(), record_limit=100,
                  web_dir=None, downloads_dir=None, download_redirect_prefix="", game_version=None):

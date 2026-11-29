@@ -1,6 +1,7 @@
 extends Button
 
 const UI := preload("res://src/app/AppTheme.gd")
+const Finish := preload("res://src/presentation/TableFinish.gd")
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
 const ACTIVE := Color("#67d891")
@@ -109,8 +110,9 @@ func _ready() -> void:
 
 
 func apply_quality(value: String) -> void:
-	quality = MotionConfig.normalize_quality(value)
+	quality = MotionConfig.preset_id(value)
 	_spec = MotionConfig.section("player_badge", quality)
+	_apply_badge_style(_is_turn)
 	_sync_turn_pulse()
 
 
@@ -153,6 +155,8 @@ func _draw() -> void:
 	var wave := 0.5 + 0.5 * sin(_pulse_time * 3.2) if _spec.turn_pulse_enabled else 1.0
 	_turn_glow.set_corner_radius_all(9 if _compact else 10)
 	_turn_glow.border_color = Color(1.0, 0.84, 0.45, 0.25 + 0.43 * wave)
+	if MotionConfig.is_soft(quality):
+		_turn_glow.border_color = Color(0.74, 0.89, 0.82, 0.42 + 0.30 * wave)
 	draw_style_box(_turn_glow, Rect2(Vector2.ZERO, size))
 
 
@@ -173,7 +177,7 @@ func _apply_badge_style(lit: bool) -> void:
 	var fill := Color("#1c4a3af2") if lit else (Color("#0c241ed9") if _compact else Color("#10251feb"))
 	var border := Color("#f5cd6a") if lit else Color("#4a6d5d")
 	var radius := 9 if _compact else 10
-	var box := UI.elevated_card(fill, radius, 0, border, 2 if lit else 1, 8 if lit else 3)
+	var box: StyleBox = Finish.slip(quality, 0, Color.WHITE if lit else Color("#b1bcb9")) if MotionConfig.is_soft(quality) else UI.elevated_card(fill, radius, 0, border, 2 if lit else 1, 8 if lit else 3)
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		add_theme_stylebox_override(state, box)
 

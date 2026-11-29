@@ -123,6 +123,9 @@ var _hand_anchor_cache := {}
 var _hand_anchor_profile
 const RIPPLE_POOL_SIZE := 4
 var _ripple_mesh: TorusMesh
+var _shell_print: PlaneMesh
+const SHELL_PRINT := preload("res://assets/finishes/shell-print.svg")
+const INK_PRINT := preload("res://assets/finishes/ink-print.svg")
 var _ripple_pool: Array[Dictionary] = []
 var _ripple_cursor := 0
 var _delayed_ripples: Array[Tween] = []
@@ -205,7 +208,7 @@ func _build_table() -> void:
 	_rim_light.light_color = Color("#fff0d4")
 	_rim_light.light_energy = 0.08
 	_rim_light.shadow_enabled = false
-	_rim_light.visible = quality == "detail"
+	_rim_light.visible = MotionConfig.is_detail(quality)
 	add_child(_rim_light)
 	apply_quality(quality)
 	apply_theme(_table_theme_id, _tile_back_id)
@@ -325,6 +328,18 @@ func _spawn_landing_ripple(world_pos: Vector3, color: Color = Color("#ffd575"), 
 		slot.tween.kill()
 	var ring: MeshInstance3D = slot.mesh
 	var mat: StandardMaterial3D = slot.mat
+	if MotionConfig.is_soft(quality):
+		if not _shell_print:
+			_shell_print = PlaneMesh.new()
+			_shell_print.size = Vector2.ONE * 1.18
+		ring.mesh = _shell_print
+		mat.albedo_texture = INK_PRINT if quality == "soft_smooth" else SHELL_PRINT
+		mat.emission_enabled = false
+		color = Color.WHITE
+	else:
+		ring.mesh = _ripple_mesh
+		mat.albedo_texture = null
+		mat.emission_enabled = true
 	mat.albedo_color = Color(color, 0.72)
 	mat.emission = color
 	mat.emission_energy_multiplier = 0.72 * 1.15
@@ -464,7 +479,7 @@ func set_safe_insets(insets: Vector4) -> void:
 
 func apply_quality(value: String) -> void:
 	var previous_quality := quality
-	quality = MotionConfig.normalize_quality(value)
+	quality = value if MotionConfig.QUALITY_LABELS.has(value) else "smooth"
 	if (_dragging or _discard_dragging) and tiles.has(_press_id):
 		_drag_follow_smoothing = MotionConfig.section("tile", quality).drag_follow_smoothing
 		if _drag_follow_smoothing <= 0.0:
@@ -491,7 +506,8 @@ func apply_quality(value: String) -> void:
 				slot.tween = null
 			slot.mesh.hide()
 	_sync_process_state()
-	var detailed := quality == "detail"
+	var detailed := MotionConfig.is_detail(quality)
+	var soft_light := quality in ["soft_smooth", "soft_detail"]
 	var spec: Dictionary = TableTheme.table_data(_table_theme_id)
 	if is_instance_valid(_key_light):
 		_key_light.shadow_enabled = detailed
@@ -499,6 +515,9 @@ func apply_quality(value: String) -> void:
 		_key_light.shadow_blur = 1.35
 		_key_light.directional_shadow_max_distance = 42.0
 		_key_light.light_energy = spec.key_energy * (0.84 if detailed else 1.0)
+		if soft_light:
+			_key_light.light_energy *= 0.72
+			_key_light.shadow_opacity = 0.24
 	if is_instance_valid(_rim_light):
 		_rim_light.visible = detailed
 		_rim_light.light_energy = 0.08 if detailed else 0.0
@@ -508,18 +527,25 @@ func apply_quality(value: String) -> void:
 		_wood_material.clearcoat_enabled = detailed
 		_wood_material.clearcoat = 0.42 if detailed else 0.0
 		_wood_material.roughness = 0.28 if detailed else spec.wood_roughness
+		if soft_light:
+			_wood_material.clearcoat = 0.18 if detailed else 0.0
+			_wood_material.roughness = 0.48 if detailed else 0.60
 	if _trim_material != null:
 		_trim_material.roughness = 0.18 if detailed else 0.32
+		if soft_light:
+			_trim_material.roughness = 0.38 if detailed else 0.52
 	if _corner_material != null:
 		_corner_material.roughness = 0.14 if detailed else 0.28
-	TileArt.apply_quality(quality)
+	TileArt.apply_quality(MotionConfig.normalize_quality(quality))
 	if camera.environment:
-		camera.environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if quality == "smooth" else Environment.REFLECTION_SOURCE_BG
+		camera.environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG if detailed else Environment.REFLECTION_SOURCE_DISABLED
 		camera.environment.tonemap_mode = Environment.TONE_MAPPER_ACES if detailed else Environment.TONE_MAPPER_LINEAR
 		# Keep detail exposure calm and eye-friendly (no glaring white tile faces under ACES).
 		camera.environment.tonemap_white = 2.4 if detailed else 1.0
 		camera.environment.tonemap_exposure = 0.63 if detailed else 1.0
 		camera.environment.ambient_light_energy = spec.ambient_energy * (0.82 if detailed else 1.0)
+		if soft_light:
+			camera.environment.ambient_light_energy *= 1.12
 
 func _frame_camera() -> void:
 	if not frame_camera_enabled or not camera.is_inside_tree():

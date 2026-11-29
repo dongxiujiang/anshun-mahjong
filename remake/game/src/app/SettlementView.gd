@@ -10,6 +10,7 @@ const DicePair=preload("res://src/app/DicePairView.gd")
 const POSITIONS := ["我", "下", "对", "上"]
 const WINDS := ["东", "南", "西", "北"]
 const OVERLAY_ROW_SEPARATION := 2
+const PAYMENT_COLUMN_WIDTH := 44.0
 
 var _body: VBoxContainer
 var _table_overlay:=false
@@ -22,7 +23,7 @@ var _headings:=[]
 var _fade_in: Tween
 
 
-func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable, next_round: Callable, record: Control = null, table_overlay:bool=false, peek_toggle: Callable = Callable()) -> void:
+func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable, next_round: Callable, record: Control = null, table_overlay:bool=false, peek_toggle: Callable = Callable(), change_seat: Callable = Callable()) -> void:
 	_stop_fade()
 	if _table_overlay and not table_overlay:
 		remove_theme_stylebox_override("panel")
@@ -49,9 +50,7 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		if red in range(1,7) and red==white:
 			var pair:=DicePair.new();pair.values=[red,white];reason.add_child(pair)
 		elif int(ledger.multiplier)==2:reason.add_child(UI.label("上局流局",16,Color("#e6cf8d")))
-		var names:=PackedStringArray()
-		for winner in ledger.winners:names.append("你" if int(winner)==int(settlement.get("viewer_seat",-1)) else str(settlement.seats[int(winner)].nickname))
-		var winner_title:=UI.label("流局" if draw else ("、".join(names)+("自摸" if settlement.round_meta.get("self_draw",false) else "胡牌")),21,Color("#f3d98e"))
+		var winner_title:=UI.label(outcome_text(settlement, int(settlement.get("viewer_seat",-1))),21,Color("#f3d98e"))
 		winner_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;winner_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;heading.add_child(winner_title)
 		var balance:=HBoxContainer.new();balance.alignment=BoxContainer.ALIGNMENT_END;balance.custom_minimum_size.x=100;heading.add_child(balance)
 		if not flip_tile.is_empty():
@@ -59,8 +58,8 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		var header:=HBoxContainer.new();_body.add_child(header)
 		_headings.append(header)
 		var player:=UI.label("玩家",14,UI.MUTED);player.custom_minimum_size.x=92;header.add_child(player)
-		var items:=UI.label("得分项",14,UI.MUTED);items.size_flags_horizontal=Control.SIZE_EXPAND_FILL;header.add_child(items)
-		var total:=UI.label("单家 / 增减",14,UI.MUTED);total.custom_minimum_size.x=108;header.add_child(total)
+		var items:=UI.label("计分项（单家底分）",14,UI.MUTED);items.size_flags_horizontal=Control.SIZE_EXPAND_FILL;header.add_child(items)
+		header.add_child(_payment_columns(["上","对","下"],true))
 	else:
 		var top:=HBoxContainer.new();_body.add_child(top)
 		var title_lbl:=UI.label("%s　×%s" % [title, ledger.multiplier], 26)
@@ -102,6 +101,10 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 			controls.add_child(peek_button)
 	else:
 		controls.add_child(UI.button("离开房间", return_to_seats))
+	if mode != "solo" and change_seat.is_valid():
+		var seat_button := UI.button("换座", change_seat)
+		seat_button.custom_minimum_size = Vector2(64, 34) if table_overlay else Vector2(84, 46)
+		controls.add_child(seat_button)
 	if mode == "solo":
 		next_button = UI.button("下一局", next_round, true)
 	else:
@@ -240,6 +243,24 @@ func update_ready_state(room: Dictionary, viewer_seat: int, mode: String) -> voi
 		ready_hint.text = "已准备 %d/%d · 等待 %s" % [ready_humans, total_humans, "、".join(waiting_names)]
 
 
+static func outcome_text(settlement: Dictionary, viewer: int) -> String:
+	var winners: Array = settlement.ledger.winners
+	if winners.is_empty(): return "流局"
+	var results := PackedStringArray()
+	var players: Array = settlement.get("players", [])
+	var meta: Dictionary = settlement.round_meta
+	for winner in winners:
+		var seat := int(winner)
+		var position: String = ["你", "下家", "对家", "上家"][Seats.relative(viewer, seat)] if viewer >= 0 else WINDS[seat] + "家"
+		var ready := "（报听）" if players.size() == 4 and players[seat].get("ready", false) else ""
+		if meta.get("self_draw", false):
+			results.append(position + ready + "自摸")
+		else:
+			var provider := int(meta.get("discard_seat", -1))
+			var source: String = ["你", "下家", "对家", "上家"][Seats.relative(viewer, provider)] if viewer >= 0 and provider in range(4) else (WINDS[provider] + "家" if provider in range(4) else "")
+			results.append(position + ready + "胡" + ("（%s）" % source if not source.is_empty() else ""))
+	return "、".join(results)
+
 func _add_row(rows: VBoxContainer, settlement: Dictionary, seat: int, viewer: int) -> void:
 	var ledger: Dictionary = settlement.ledger
 	var occupant: Dictionary = settlement.seats[seat]
@@ -268,38 +289,52 @@ func _add_row(rows: VBoxContainer, settlement: Dictionary, seat: int, viewer: in
 	columns.add_child(items)
 	var item_rows: Array = ledger.items[seat].duplicate()
 	item_rows.sort_custom(func(a, b): return a.opponents.size() > b.opponents.size())
-	if _table_overlay:item_rows=display_items(item_rows)
+	item_rows=display_items(item_rows)
 	for entry in item_rows:
 		_add_item(items, entry, seat)
 	if item_rows.is_empty():
 		items.add_child(UI.label("无计分项", 14 if _table_overlay else 16, UI.MUTED))
-	var score := VBoxContainer.new()
-	if _table_overlay:score.add_theme_constant_override("separation",1)
-	score.custom_minimum_size.x = 108 if _table_overlay else 128
+	var payments := relative_payments(ledger, seat)
+	var score: BoxContainer = _payment_columns(payments,false) if _table_overlay else VBoxContainer.new()
 	var delta := int(ledger.deltas[seat])
-	if _table_overlay:
-		var unit:=0
-		for item in ledger.items[seat]:unit+=int(item.amount)
-		score.add_child(UI.label("%s　%s"%[delta_text(unit),delta_text(delta)],16,Color("#7bdda5") if delta>=0 else Color("#e1908c")))
-	else:score.add_child(UI.label("%s　累计 %d" % [delta_text(delta), int(settlement.scores[seat])], 17))
+	if not _table_overlay:
+		score.custom_minimum_size.x = 128
+		score.add_child(UI.label("%s　累计 %d" % [delta_text(delta), int(settlement.scores[seat])], 17))
 	var relative_totals := PackedStringArray()
-	for other in ([viewer, Seats.previous(viewer), Seats.opposite(viewer), Seats.next(viewer)] if viewer >= 0 else [0, 1, 2, 3]):
-		if other == seat:
-			continue
-		var label: String = POSITIONS[Seats.relative(viewer, other)] if viewer >= 0 else WINDS[other]
-		var amount := int(ledger.pairwise[seat][other])
-		relative_totals.append("%s%+d" % [label, amount])
+	for index in 3:
+		relative_totals.append("%s%+d" % [["上","对","下"][index], payments[index]])
 	if not _table_overlay:score.add_child(UI.label(" ".join(relative_totals),13,UI.MUTED))
 	else:score.tooltip_text=" ".join(relative_totals)
 	columns.add_child(score)
 	_rows_info.append({"card":card,"who":who,"score":score,"items":items,"columns":columns})
+
+static func relative_payments(ledger: Dictionary, owner: int) -> Array:
+	return [int(ledger.pairwise[owner][Seats.previous(owner)]), int(ledger.pairwise[owner][Seats.opposite(owner)]), int(ledger.pairwise[owner][Seats.next(owner)])]
+
+func _payment_columns(values: Array, heading: bool) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",2)
+	for value in values:
+		var color := UI.MUTED if heading or int(value) == 0 else (Color("#7bdda5") if int(value) > 0 else Color("#e1908c"))
+		var label := UI.label(str(value) if heading else delta_text(int(value)),14 if heading else 16,color)
+		label.custom_minimum_size.x = PAYMENT_COLUMN_WIDTH
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(label)
+	return row
 
 
 static func display_items(items: Array) -> Array:
 	var groups:=[];var lookup:={}
 	for item in items:
 		var opponents:Array=item.opponents.duplicate();opponents.sort()
-		var key:=JSON.stringify([item.kind,item.label,opponents,signf(float(item.amount))])
+		var faces: Array = []
+		var is_chicken: bool = item.kind in ["chicken","charge","flip"]
+		if not is_chicken:
+			for value in item.get("tiles", []):
+				if not faces.has(value): faces.append(value)
+			faces.sort()
+		var key:=JSON.stringify([item.kind,item.label,opponents,signf(float(item.amount)),faces,"" if is_chicken else item.get("source",""),item.get("kong_kind",""),item.get("from_seat",-1)])
 		if not lookup.has(key):
 			lookup[key]=groups.size();groups.append(item.duplicate(true))
 		else:
@@ -307,51 +342,84 @@ static func display_items(items: Array) -> Array:
 			group.tiles.append_array(item.get("tiles",[]));group.tile_ids.append_array(item.get("tile_ids",[]))
 	return groups
 
+static func item_caption(item: Dictionary, owner: int) -> String:
+	var label := str(item.get("label", "")).replace("自摸基础分", "自摸").replace("通行证胡牌", "胡牌")
+	if item.get("kind") == "penalty" and not str(item.get("pattern_label", "")).is_empty():
+		label = "荒牌" + str(item.pattern_label)
+	var provider := int(item.get("from_seat", -1))
+	if item.get("kind") == "kong_base":
+		if label == "未叫牌杠分": label = "未叫牌" + {"exposed":"明杠","concealed":"暗杠","add_kong":"加杠"}.get(item.get("kong_kind",""),"杠")
+		if item.get("kong_kind") == "exposed" and provider in range(4):
+			label += "（%s）" % ["你","下家","对家","上家"][Seats.relative(owner,provider)]
+	var tiles: Array = item.get("tiles", [])
+	var counted: bool = item.get("kind") in ["charge", "chicken"] or (item.get("kind") == "flip" and tiles.all(func(value): return value == tiles[0]))
+	var count := "×%d " % tiles.size() if tiles.size() > 1 and counted else ""
+	var caption := label + count + delta_text(int(item.amount))
+	if item.get("kind") == "kong_base" and provider in range(4) and item.get("kong_kind") != "concealed":
+		return caption
+	elif item.get("opponents", []).size() < 3:
+		var opponents := PackedStringArray()
+		for other in item.get("opponents", []):
+			opponents.append(["你", "下家", "对家", "上家"][Seats.relative(owner, int(other))])
+		caption += "\n计分：" + "／".join(opponents) if not opponents.is_empty() else ""
+	return caption
+
 func _add_item(flow: HFlowContainer, item: Dictionary, owner: int) -> void:
 	var group: BoxContainer = HBoxContainer.new()
 	group.add_theme_constant_override("separation", 3)
-	var faces: BoxContainer=group
-	if _table_overlay:
-		faces=HBoxContainer.new();faces.alignment=BoxContainer.ALIGNMENT_CENTER;faces.add_theme_constant_override("separation",0);group.add_child(faces)
-	var is_charge: bool = str(item.get("kind", "")) == "charge"
-	for tile_value in item.get("tiles", []):
-		var face := PanelContainer.new()
-		face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if is_charge:
-			# 冲锋鸡 / 冲锋金鸡横着摆放，与牌桌上的实体冲锋鸡朝向保持完全一致
-			face.custom_minimum_size = Vector2(32, 24) if _table_overlay else Vector2(33, 24)
-			face.add_theme_stylebox_override("panel", UI.card(Color("#f3ead3"), 3, 2, Color("#e2b250"), 1))
-		else:
-			face.custom_minimum_size = Vector2(22, 29) if _table_overlay else Vector2(24, 33)
-			face.add_theme_stylebox_override("panel", UI.card(Color("#ede6d3"), 3, 2, Color("#cfbd99")))
-		faces.add_child(face)
-		var texture := TileArt.face_sideways(str(tile_value)) if is_charge else TileArt.face(str(tile_value))
-		if texture != null:
-			var icon := TextureRect.new()
-			icon.texture = texture
-			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			face.add_child(icon)
-		else:
-			face.add_child(UI.label(tile_name(str(tile_value)), 12, Color("#22332a")))
-	var opponents := PackedStringArray()
-	if item.opponents.size() < 3:
-		for offset in [3, 2, 1]:
-			if item.opponents.has(posmod(owner - offset, 4)):
-				opponents.append(POSITIONS[offset])
-	var suffix := "（%s）" % "／".join(opponents) if not opponents.is_empty() else ""
 	var kind := str(item.get("kind", ""))
+	var has_faces: bool = kind in ["chicken","charge","flip","kong_base"] and not item.get("tiles",[]).is_empty()
+	if has_faces:
+		group.add_child(_item_faces(item, owner))
 	var is_pattern := kind == "pattern"
-	var label: String = str(item.get("label", "")).replace("自摸基础分", "自摸")
-	if kind == "penalty" and not str(item.get("pattern_label", "")).is_empty():
-		label = "荒牌" + str(item.get("pattern_label", ""))
-	var overlay_text: String = (label + delta_text(int(item.amount))) if (is_pattern or item.get("tiles", []).is_empty()) else delta_text(int(item.amount))
-	var caption := UI.label(overlay_text if _table_overlay else "%s%+d%s" % [label, int(item.amount), suffix], 15, Color("#ffe39b") if is_pattern else UI.INK)
+	var details := item_caption(item, owner)
+	var label: String = details if not _table_overlay else details.get_slice("\n",0)
+	if has_faces:
+		label = delta_text(int(item.amount))
+	var caption := UI.label(label, 15, Color("#ffe39b") if is_pattern else UI.INK)
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	group.tooltip_text = "%s%+d%s" % [label, int(item.amount), suffix]
-	if _table_overlay: caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	group.tooltip_text = details
 	group.add_child(caption)
 	flow.add_child(group)
+
+func _item_faces(item: Dictionary, owner: int) -> BoxContainer:
+	var tiles: Array = item.get("tiles", [])
+	var exposed: bool = item.get("kind") == "kong_base" and item.get("kong_kind") == "exposed" and tiles.size() == 4
+	var relative := Seats.relative(owner, int(item.get("from_seat", -1)))
+	var faces: BoxContainer = VBoxContainer.new() if exposed and relative == 2 else HBoxContainer.new()
+	faces.alignment = BoxContainer.ALIGNMENT_CENTER
+	faces.add_theme_constant_override("separation", 0)
+	if exposed and relative == 2:
+		var cross := HBoxContainer.new()
+		cross.alignment = BoxContainer.ALIGNMENT_CENTER
+		faces.add_child(cross)
+		cross.add_child(_tile_face(str(tiles[0]), true))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 0)
+		faces.add_child(row)
+		for index in 3: row.add_child(_tile_face(str(tiles[index]), false))
+		return faces
+	var is_charge: bool = str(item.get("kind", "")) == "charge"
+	for index in tiles.size():
+		var cross := is_charge or (exposed and index == (0 if relative == 3 else 3))
+		faces.add_child(_tile_face(str(tiles[index]), cross))
+	return faces
+
+func _tile_face(value: String, sideways: bool) -> PanelContainer:
+	var face := PanelContainer.new()
+	face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	face.set_meta("sideways", sideways)
+	face.custom_minimum_size = (Vector2(32, 24) if _table_overlay else Vector2(33, 24)) if sideways else (Vector2(22, 29) if _table_overlay else Vector2(24, 33))
+	face.add_theme_stylebox_override("panel", UI.card(Color("#ede6d3"), 3, 2, Color("#cfbd99")))
+	var texture := TileArt.face_sideways(value) if sideways else TileArt.face(value)
+	if texture != null:
+		var icon := TextureRect.new()
+		icon.texture = texture
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		face.add_child(icon)
+	else: face.add_child(UI.label(tile_name(value), 12, Color("#22332a")))
+	return face
 
 func height_for_width(width: float) -> float:
 	var style:=get_theme_stylebox("panel")

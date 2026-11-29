@@ -133,7 +133,8 @@ func _run() -> void:
 	var texts := PackedStringArray()
 	for lbl in sv.find_children("*", "Label", true, false):
 		texts.append((lbl as Label).text)
-	check(texts.has("大对子+14"), "settlement overlay explicitly renders win pattern label 大对子+14 next to winning tile (found: %s)" % ", ".join(texts))
+	check(texts.has("大对子+14"), "settlement overlay explicitly renders whole-hand pattern label 大对子+14 (found: %s)" % ", ".join(texts))
+	check(sv._rows_info[0].items.get_child(0).find_children("*","TextureRect",true,false).is_empty(), "whole-hand pattern has no unrelated single-tile illustration")
 	check(sv._headings[0].get_child(2).get_child_count() == 1 and texts.has("翻鸡"), "settlement overlay renders the flip chicken badge in the top-right header")
 	var found_sideways := false
 	for p in sv.find_children("*", "PanelContainer", true, false):

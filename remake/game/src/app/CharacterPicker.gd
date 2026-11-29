@@ -101,7 +101,7 @@ func _add_portrait(card: Button, id: int) -> void:
 	portrait.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
 func apply_quality(value: String) -> void:
-	quality = MotionConfig.normalize_quality(value)
+	quality = MotionConfig.preset_id(value)
 	if not _markers.is_empty():
 		_reset_selection_motion(selected_id - 1)
 
