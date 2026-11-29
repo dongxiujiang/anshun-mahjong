@@ -220,7 +220,7 @@
         box.innerHTML = `
           房间创建成功！房号：<strong style="font-size:1.15em;color:#fff">${esc(room.number)}</strong>
           （${esc(room.host)}:${room.port}）<br>
-          请在手机端打开「东秀麻将」→「加入房间」输入房号即可入座。
+          打开客户端主页，刷新后点空座加入，或点「加入房间」输入房号选座。
         `;
         lookupMode = false;
         $("clear-lookup-btn").style.display = "none";

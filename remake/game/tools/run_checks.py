@@ -46,7 +46,11 @@ def main():
     hashes_before = source_hashes()
     records = []
     for suite in suites:
-        command = [str(args.godot.resolve()), "--headless", "--path", str(PROJECT), "--fixed-fps", "60", "--script", "res://tests/" + suite.name]
+        command = [str(args.godot.resolve()), "--headless", "--path", str(PROJECT)]
+        # Voice packets and the Android audio mixer run on real time.
+        if suite.stem != "test_voice_network":
+            command += ["--fixed-fps", "60"]
+        command += ["--script", "res://tests/" + suite.name]
         if suite.stem == "test_dice":
             command += ["--", "--samples=" + str(args.dice_samples)]
         begin = time.monotonic()

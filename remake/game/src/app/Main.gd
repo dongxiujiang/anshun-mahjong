@@ -82,7 +82,7 @@ var _menu_pages := {}
 var _transient_frame: CenterContainer
 var _lobby_identity: Button
 const MENU_FIELDS := ["_page_key", "_page_controls", "_page_panel", "_page_content", "_page_width", "_status", "_profile_setup"]
-const LOBBY_FIELDS := ["_lobby_home", "_lobby_tools", "_online_count", "_online_results", "_online_options", "_online_name", "_online_filter", "_room_number", "_directory_url", "_discard_seconds", "_response_seconds", "_lobby_update_button", "_lobby_identity"]
+const LOBBY_FIELDS := ["_online_count", "_online_results", "_online_options", "_online_name", "_online_filter", "_room_number", "_directory_url", "_discard_seconds", "_response_seconds", "_lobby_update_button", "_lobby_identity"]
 const ROOM_FIELDS := ["_room_name", "_seat_choices", "_ready_button", "_room_result_button"]
 var _room_result_button: Button
 var _modal_page_key:=""
@@ -196,12 +196,9 @@ var _online_name: LineEdit
 var _online_filter: LineEdit
 var _online_results: RoomBrowser
 var _online_options: MainLobbyBuilder.Drawer
-var _lobby_home: CenterContainer
-var _lobby_tools: HBoxContainer
 var _online_count: Label
 var _join_dialog: MainLobbyBuilder.JoinDialog
 var _closing_leave: Control
-var _lobby_preference := ""
 var _lobby_backdrop: Control
 var _entry_origin := {}
 var _online_rooms: Array = []
@@ -550,10 +547,8 @@ func _show(screen: String) -> void:
 			browser._container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_lobby_backdrop.queue_free()
 		_lobby_backdrop = null
-	if screen!="connect" and is_instance_valid(_room_inspector):
-		_room_inspector._reset()
-		_room_inspector.queue_free()
-		_room_inspector = null
+	if screen not in ["home", "connect"]:
+		_clear_room_inspector()
 	if is_instance_valid(_settings_exit):
 		if _menu_pages.get("settings", {}).get("frame") == _settings_exit:
 			UI.MotionFX.stop(_settings_exit.get_child(0))
@@ -588,7 +583,6 @@ func _show(screen: String) -> void:
 		_join_dialog.hide()
 		_join_dialog.queue_free()
 		_join_dialog = null
-	_lobby_preference = ""
 	_screen = screen
 	if screen != "play":
 		_clear_tile_action()
@@ -677,7 +671,6 @@ func _show(screen: String) -> void:
 			_response_seconds.value = _settings.profile().response_seconds
 			_online_options.set_expanded(false)
 			_refresh_online(_online_rooms)
-			_set_browser_visible(_online_results.visible, false)
 			if not _startup_loading: _search_online()
 		elif screen == "room":
 			_refresh_room()
@@ -1006,6 +999,7 @@ func _valid_room_number(number: String) -> bool:
 
 
 func _configure_directory() -> bool:
+	_clear_room_inspector()
 	var address := _directory_url.text.strip_edges()
 	if address.is_empty():
 		_set_status("请填写在线房间服务地址。")
@@ -1025,6 +1019,9 @@ func _configure_directory() -> bool:
 func _search_online() -> void:
 	if _configure_directory():
 		_set_status("正在读取房间列表…")
+		if _online_rooms.is_empty():
+			_online_count.text = ""
+			_online_results.set_empty_message("正在读取牌桌", "")
 		_directory.list_rooms()
 
 
@@ -1043,44 +1040,18 @@ func _create_online() -> void:
 
 
 func _open_join_dialog() -> void:
-	if not _room_number.text.strip_edges().is_empty():
-		_find_online()
-		return
 	if not is_instance_valid(_join_dialog):
 		_join_dialog = MainLobbyBuilder.JoinDialog.new()
 		_join_dialog.theme = MainLobbyBuilder.menu_theme()
 		_join_dialog.background = _frame
 		_join_dialog.valid_number = _valid_room_number
-		_join_dialog.submitted.connect(func(number):
-			_room_number.text = number
-			_find_online())
+		_join_dialog.submitted.connect(_find_online)
 		_safe.add_child(_join_dialog)
-	_join_dialog.open()
+	_join_dialog.open(_room_number.text.strip_edges())
 
 
-func _set_browser_visible(active: bool, manual := true) -> void:
-	if manual:
-		_lobby_preference = "tables" if active else ("home" if not _online_rooms.is_empty() else "")
-	_lobby_home.visible = not active
-	_lobby_tools.visible = active
-	_online_results.visible = active
-	_online_options.toggles.back().visible = not active
-	if active:
-		UI.MotionFX.animate_screen_in(_online_results)
-		if _lobby_tools.get_child(0).get_focus_mode_with_override() != Control.FOCUS_NONE:
-			_lobby_tools.get_child(0).grab_focus()
-	else:
-		var solo: Button = _lobby_home.find_children("*", "Button", true, false)[0]
-		if solo.get_focus_mode_with_override() != Control.FOCUS_NONE:
-			solo.grab_focus()
-
-
-func _find_online() -> void:
+func _find_online(number: String) -> void:
 	if not _configure_directory():
-		return
-	var number := _room_number.text.strip_edges()
-	if number.is_empty():
-		_open_join_dialog()
 		return
 	if not _valid_room_number(number):
 		_set_status("请填写 4–8 位数字房间号。")
@@ -1094,11 +1065,6 @@ func _refresh_online(rooms: Array) -> void:
 		return
 	_online_rooms = rooms.duplicate(true)
 	_online_count.text = "当前开放 %d 桌" % rooms.size()
-	if rooms.is_empty() and _lobby_preference == "home":
-		_lobby_preference = ""
-	var browse := _lobby_preference == "tables" or (_lobby_preference != "home" and not rooms.is_empty())
-	if browse != _online_results.visible:
-		_set_browser_visible(browse, false)
 	_draw_online_rooms()
 	_set_status("")
 
@@ -1107,6 +1073,10 @@ func _draw_online_rooms() -> void:
 	if not is_instance_valid(_online_results): return
 	var filter := _online_filter.text.strip_edges()
 	_online_results.set_rooms(_online_rooms.filter(func(room):return filter.is_empty() or room.number.contains(filter) or room.name.containsn(filter)))
+	if not filter.is_empty() and not _online_rooms.is_empty():
+		_online_results.set_empty_message("没有匹配的牌桌", "请修改房间号或名称筛选")
+	else:
+		_online_results.set_empty_message("暂无开放牌桌", "可以创建房间，或稍后刷新")
 	if _page_key=="online":_register_page(_frame,"online")
 
 
@@ -1122,6 +1092,7 @@ func _join_online(room: Dictionary) -> void:
 
 func _select_room_seat(room: Dictionary, seat: int) -> void:
 	if not _require_service(): return
+	_clear_room_inspector()
 	var selection := room.duplicate(true)
 	var browser: RoomBrowser = _online_results
 	_entry_origin = browser.transition_origin(str(room.number)) if is_instance_valid(browser) else {}
@@ -1130,22 +1101,32 @@ func _select_room_seat(room: Dictionary, seat: int) -> void:
 
 func _inspect_endpoint(room: Dictionary) -> void:
 	if not room.get("host") is String or not room.get("port") is float and not room.get("port") is int: return
-	if is_instance_valid(_room_inspector):
-		_room_inspector._reset()
-		_room_inspector.queue_free()
+	_clear_room_inspector()
 	_room_inspector = GameClient.new()
 	add_child(_room_inspector)
 	_room_inspector.status_changed.connect(_set_status)
 	_room_inspector.room_inspected.connect(_show_inspected_room)
 	_room_inspector.inspect_room(room.host,int(room.port))
 
+func _clear_room_inspector() -> void:
+	if is_instance_valid(_room_inspector):
+		_room_inspector._reset()
+		_room_inspector.queue_free()
+		_room_inspector = null
+
 func _show_inspected_room(room: Dictionary) -> void:
 	if _screen not in ["home", "connect"]: return
 	room.room_instance_id = room.get("instance", "")
 	if _mode == "online":
-		_refresh_online([room])
-		if not _online_results.visible:
-			_set_browser_visible(true)
+		var rooms := _online_rooms.duplicate()
+		var index := rooms.find_custom(func(row): return row.number == room.number)
+		if index >= 0:
+			rooms[index] = room
+		else:
+			rooms.append(room)
+		_online_filter.text = ""
+		_refresh_online(rooms)
+		_online_results.reveal_room(room.number)
 	_set_status("请选择空座；暂离玩家的座位不能加入。")
 
 func _join_endpoint(room: Dictionary) -> void:
@@ -1168,6 +1149,10 @@ func _join_endpoint(room: Dictionary) -> void:
 
 func _directory_failed(message: String) -> void:
 	if _screen in ["connect","home"] and _mode == "online":
+		if is_instance_valid(_online_results) and _status_text == "正在读取房间列表…":
+			_online_count.text = "" if _online_rooms.is_empty() else "上次刷新 %d 桌" % _online_rooms.size()
+			if _online_rooms.is_empty():
+				_online_results.set_empty_message("未能读取牌桌", "请检查网络后刷新")
 		_set_status(message)
 
 
@@ -1386,8 +1371,8 @@ func _go_back() -> void:
 			if not _view.get("settlement", {}).is_empty(): _return_to_settlement()
 			else: _back_home()
 		"connect":
-			if is_instance_valid(_online_results) and _online_results.visible:
-				_set_browser_visible(false)
+			if is_instance_valid(_online_options) and _online_options.expanded:
+				_online_options.set_expanded(false)
 			elif OS.has_feature("mobile"):
 				var now := Time.get_ticks_msec()
 				if now - _last_back_ms < 2000:

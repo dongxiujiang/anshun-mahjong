@@ -56,41 +56,23 @@ static func build_connection(app) -> void:
 	title.add_child(app._lobby_update_button)
 	app._update_state_changed(app._update_manager.snapshot())
 
-	var center := CenterContainer.new()
-	app._lobby_home = center
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(center)
-	var cards := HBoxContainer.new()
-	cards.add_theme_constant_override("separation", 20)
-	center.add_child(cards)
-	var solo := _mode_card(cards, "单机开局", "随时开搓 · 完整安顺捉鸡", true)
-	var solo_button := UI.button("单机", app._choose_mode.bind("solo"), true)
-	solo.add_child(solo_button)
-	var online := _mode_card(cards, "在线茶馆", "当前开放 0 桌")
-	app._online_count = online.get_child(1)
-	online.add_child(UI.button("创建房间", app._create_online, true))
-	var links := _toolbar(online)
-	links.add_child(UI.button("加入房间", app._open_join_dialog))
-	links.add_child(UI.button("浏览牌桌", app._set_browser_visible.bind(true)))
-	for action in links.get_children():
-		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
 	var tools := _toolbar(content)
-	app._lobby_tools = tools
-	tools.add_child(UI.button("← 返回首页", app._set_browser_visible.bind(false)))
-	tools.add_child(UI.button("单机", app._choose_mode.bind("solo")))
+	var title_label := UI.label("在线牌桌", 26, UI.GOLD_BRIGHT)
+	tools.add_child(title_label)
+	app._online_count = UI.label("", 17, UI.MUTED)
+	tools.add_child(app._online_count)
 	tools.add_spacer(false)
-	tools.add_child(UI.button("创建房间", app._create_online, true))
-	tools.add_child(UI.button("加入房间", app._open_join_dialog))
+	var solo := UI.button("单机", app._choose_mode.bind("solo"))
+	tools.add_child(solo)
 	tools.add_child(UI.button("刷新房间", app._search_online))
-
-	app._online_results = _browser(app, content, "创建房间邀请好友，或返回首页开始单机对局")
+	tools.add_child(UI.button("加入房间", app._open_join_dialog))
+	tools.add_child(UI.button("创建房间", app._create_online, true))
+	app._online_results = _browser(app, content)
 	var footer := _toolbar(content)
 	app._add_status(footer)
 	var drawer := Drawer.new()
 	app._online_options = drawer
 	content.add_child(drawer)
-	drawer.add_toggle(tools)
 	drawer.add_toggle(footer)
 	var fields := drawer.fields
 	app._online_name = app._entry(fields, "新房间名称", "")
@@ -104,12 +86,10 @@ static func build_connection(app) -> void:
 	app._add_host_clocks(fields)
 	# Attach the completed page once, so each field does not invalidate the live layout.
 	app._frame.add_child(content.get_parent())
-	app._set_browser_visible(false, false)
+	UI.focus_later(solo)
 	app._refresh_online(app._online_rooms)
 	if not app._startup_loading and not app._directory_url.text.is_empty():
 		app._search_online()
-	if center.visible:
-		UI.MotionFX.animate_stagger_children(cards.get_children())
 
 
 static func refresh_lobby_identity(app) -> void:
@@ -153,27 +133,8 @@ static func _heading(row: HBoxContainer, caption: String) -> void:
 	row.add_child(heading)
 
 
-static func _mode_card(parent: Control, caption: String, hint: String, featured := false) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(320, 248)
-	var shadow := 7 if MotionConfig.value("panel", "shadow_enabled") else 0
-	panel.add_theme_stylebox_override("panel", UI.elevated_card(
-		Color("#28382aeb") if featured else Color("#112d25e8"), 16, 18,
-		UI.GOLD_BORDER if featured else UI.BORDER, 1, shadow))
-	parent.add_child(panel)
-	var column := VBoxContainer.new()
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 10)
-	panel.add_child(column)
-	column.add_child(UI.label(caption, 26, UI.GOLD_BRIGHT if featured else UI.INK))
-	column.add_child(UI.label(hint, 16, UI.MUTED))
-	column.add_spacer(false)
-	return column
-
-
-static func _browser(app, parent: Control, hint: String) -> RoomBrowser:
+static func _browser(app, parent: Control) -> RoomBrowser:
 	var browser := RoomBrowser.new()
-	browser.empty_hint = hint
 	browser.set_meta("page_id", "room_browser")
 	browser.set_meta("page_label", "房间列表")
 	browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -277,7 +238,7 @@ class JoinDialog extends Control:
 			pair[0].focus_next = pair[0].get_path_to(pair[1])
 			pair[1].focus_previous = pair[1].get_path_to(pair[0])
 
-	func open() -> void:
+	func open(prefill: String) -> void:
 		if not opened:
 			previous_focus = get_viewport().gui_get_focus_owner()
 		opened = true
@@ -287,6 +248,10 @@ class JoinDialog extends Control:
 		focus_behavior_recursive = FOCUS_BEHAVIOR_INHERITED
 		show()
 		UI.MotionFX.animate_modal_in(panel, shade)
+		if not prefill.is_empty():
+			number.text = prefill
+			number.text_changed.emit(prefill)
+		number.select_all()
 		number.grab_focus()
 
 	func submit(value: String) -> void:

@@ -29,5 +29,5 @@ func _run() -> void:
 		failed = failed or saved.get("number") != "4291"
 		DirAccess.remove_absolute(_status_path)
 	if FileAccess.file_exists(_status_path+".tmp"): DirAccess.remove_absolute(_status_path+".tmp")
-	print("Room heartbeat replacement retry: ", "FAILED" if failed else "passed")
+	print("Room heartbeat replacement retry tests ", "failed" if failed else "passed")
 	quit(1 if failed else 0)

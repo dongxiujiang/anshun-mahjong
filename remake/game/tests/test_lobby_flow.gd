@@ -17,6 +17,21 @@ func _run() -> void:
 	_phone.add_child(app)
 	check(app._screen=="connect" and app._mode=="online" and app._client.ticket.is_empty(),"phone boot opens online lobby without creating or joining a room")
 	check(app.table_play_only,"lobby boot retains phone table framing mode")
+	for label in ["单机", "创建房间", "加入房间", "刷新房间", "详细设置 ▾"]:
+		check(button(label) != null, "empty homepage exposes " + label)
+	check(app._online_results.is_visible_in_tree() and button("浏览牌桌") == null, "empty tables share the homepage with the actions")
+	check(await until(func(): return app._online_results._empty_title.text == "未能读取牌桌"), "unreachable directory reports a retryable error")
+	button("刷新房间").pressed.emit()
+	check(app._online_results._empty_title.text == "正在读取牌桌", "manual retry shows a loading state")
+	check(await until(func(): return app._online_results._empty_title.text == "未能读取牌桌"), "failed retry keeps the lobby available")
+	button("加入房间").pressed.emit()
+	app._join_dialog.submit("ab12")
+	check(app._join_dialog.opened and app._view.is_empty(), "invalid number leaves the modal open")
+	app._go_back()
+	check(not app._join_dialog.opened and app._online_results.is_visible_in_tree(), "back dismisses only the join modal")
+	app._online_options.set_expanded(true)
+	app._go_back()
+	check(not app._online_options.expanded and app._online_results.is_visible_in_tree(), "back closes details without hiding the list")
 	var authorities := []
 	var people := []
 	var rows := []
@@ -29,6 +44,12 @@ func _run() -> void:
 			check(await until(func():return not peer.view.is_empty()),"real lobby occupant joins")
 		var room: Dictionary = authority.discovery_info();room.host="127.0.0.1";rows.append(room)
 	app._refresh_online(rows)
+	check(button("单机") != null and button("刷新房间") != null and app._online_count.text.contains("2"), "occupied tables keep all actions on the same homepage")
+	app._online_filter.text = "找不到"
+	app._draw_online_rooms()
+	check(app._online_results.rooms.is_empty() and app._online_results._empty_title.text == "没有匹配的牌桌", "an empty filter result differs from an empty directory")
+	app._show_inspected_room(rows[1])
+	check(app._online_results.rooms.size() == 2 and app._online_filter.text.is_empty(), "room-number lookup shows seats without dropping other live tables")
 	for i in 16:await process_frame
 	var models: Array = app._online_results._world.get_children().map(func(node): return node.get_instance_id())
 	check(app.TileArt._tile_back_id == "celadon", "room previews preserve the selected tile colour for the next game")
@@ -48,6 +69,17 @@ func _run() -> void:
 		"the newest packet replaces a queued update even if it returns to the current room state")
 	for item in app._online_results._labels:
 		check(app._online_results._stage.get_global_rect().grow(2).encloses(item.control.get_global_rect()),"room labels and seat targets remain within their actual stage")
+	for width in [1152, 1280, 1602]:
+		_phone.size_2d_override = Vector2i(width, 720)
+		for frame in 4: await process_frame
+		var buttons: Array = app._online_results._labels.filter(func(item): return item.control is Button)
+		var visible_seats := true
+		for i in buttons.size():
+			var rect: Rect2 = buttons[i].control.get_global_rect()
+			visible_seats = visible_seats and app._online_results._stage.get_global_rect().grow(2).encloses(rect)
+			for j in range(i):
+				visible_seats = visible_seats and not rect.intersects(buttons[j].control.get_global_rect())
+		check(visible_seats and buttons.size() == 8, "all eight touch targets remain distinct at width " + str(width))
 	await _shot("lobby-phone-mode")
 	app._open_settings()
 	check(is_instance_valid(app._lobby_backdrop) and app._lobby_backdrop.get_child_count()==1,"settings preserves the actual lobby viewport behind its panel")
@@ -55,7 +87,9 @@ func _run() -> void:
 	app._refresh_online(rows)
 	for i in 16:await process_frame
 	var room: Dictionary = rows[0]
-	app._select_room_seat(room,0)
+	var seat_button: Button = button("东家 · 空座", app._online_results)
+	check(seat_button != null and not seat_button.disabled, "home offers the requested free seat")
+	seat_button.pressed.emit()
 	check(await until(func():return not app._view.is_empty() and app._transition.active),"selected seat starts actual descending camera")
 	var target: Transform3D = app._table.camera.transform
 	check(app._choices().is_empty() and not app._table.is_processing_input(),"entry blocks UI actions without blocking authority")
@@ -82,6 +116,9 @@ func _run() -> void:
 	check(app._table._key_light.shadow_enabled and app._table.camera.environment.reflected_light_source == Environment.REFLECTION_SOURCE_BG,"detail enables shadows and lightweight background reflection")
 	await app._back_home()
 	check(app._view.is_empty() and not app._transition.active,"real intentional leave completes reverse move and releases its seat")
+	check(app._screen=="connect" and app._online_results.is_visible_in_tree() and button("单机") != null,"leaving the room restores the unified homepage")
+	app._refresh_online([])
+	check(app._online_results._empty_title.text=="暂无开放牌桌" and button("刷新房间") != null,"last room disappearing keeps refresh and empty state on home")
 	for peer in people:peer._reset();peer.free()
 	for authority in authorities:authority._reset();authority.free()
 	await AudioRetirement.release_app(app,self)

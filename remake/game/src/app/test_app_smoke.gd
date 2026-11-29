@@ -19,7 +19,7 @@ func _run() -> void:
 	await process_frame
 	if _app._screen == "profile_setup":
 		await _capture("profile-setup")
-		_press("进入大厅")
+		_press("保存")
 	_check(_find_button(_app, "单机") != null and _find_button(_app, "创建房间") != null and _find_button(_app, "加入房间") != null, "Solo and online home entrances are present")
 	_app._mode = "online"
 	_app._voice._status(false, "麦克风权限未开启")
@@ -37,14 +37,14 @@ func _run() -> void:
 	await _capture("profile-edit")
 	_press("取消")
 	_press("取消")
-	_press("在线")
-	_check(_app._screen == "connect" and _find_button(_app, "创建房间") != null, "Online shows a real directory form")
+	_app._mode = "online"
+	_check(_app._screen == "connect" and _app._online_results.is_visible_in_tree(), "Home shows the room browser directly")
 	_press("加入房间")
-	_check(_app._view.is_empty() and _app._status_text.contains("请填写"), "Missing endpoint cannot simulate a joined room")
+	_check(_app._view.is_empty() and _app._join_dialog.opened and _find_button(_app, "立即加入").disabled, "Missing room number cannot submit a join")
+	_app._go_back()
 	var directory := OS.get_environment("DONGXIU_UI_DIRECTORY_TEST_URL")
 	if not directory.is_empty():
 		await _verify_online(directory)
-	_press("返回")
 	_press("单机")
 	var until := Time.get_ticks_msec() + 15000
 	while Time.get_ticks_msec() < until and _app._choices().is_empty():
@@ -68,6 +68,7 @@ func _run() -> void:
 	var choices: Dictionary = _app._choices()
 	var expected_buttons := 0
 	for action in choices.actions:
+		if action == "discard": continue # Discarding uses a hand tile.
 		expected_buttons += choices.get(action + "_ids", []).size() if action in ["concealed_kong", "add_kong"] else 1
 	_check(_app._buttons.get_child_count() == expected_buttons, "Action HUD displays precisely the authoritative choices")
 	if DisplayServer.get_name() != "headless":
@@ -109,7 +110,7 @@ func _verify_online(address: String) -> void:
 	var number: String = _app._room_number.text
 	_press("创建房间")
 	until = Time.get_ticks_msec() + 14000
-	while Time.get_ticks_msec() < until and _app._screen != "room":
+	while Time.get_ticks_msec() < until and _find_button(_app, "离开房间") == null:
 		await process_frame
 	_check(_app._screen == "room" and not _app._view.is_empty(), "Online creation connects to the separate ENet authority")
 	if _app._screen != "room":
@@ -117,7 +118,10 @@ func _verify_online(address: String) -> void:
 	_check(_app._view.room.room_number == number and _app._settings.remembered_room().mode == "online", "Online join uses the selected room and saves its real recovery ticket")
 	await _capture("online-preparation")
 	_press("离开房间")
-	_press("在线")
+	until = Time.get_ticks_msec() + 10000
+	while _app._screen == "room" and Time.get_ticks_msec() < until:
+		await process_frame
+	_check(_app._screen == "connect" and _app._online_results.is_visible_in_tree(), "Leaving the room returns to the same lobby")
 
 
 func _click_pointer(point: Vector2) -> void:

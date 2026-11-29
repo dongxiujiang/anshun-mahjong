@@ -25,7 +25,9 @@ var _labels: Array = []
 var _counter := Label.new()
 var _pager: HBoxContainer
 var quality := "smooth"
-var empty_hint := "创建房间邀请好友开桌"
+var _empty_title: Label
+var _empty_hint: Label
+var _empty_message := ["暂无开放牌桌", "可以创建房间，或稍后刷新"]
 
 func apply_quality(value: String) -> void:
 	quality = value if MotionConfig.QUALITY_LABELS.has(value) else "smooth"
@@ -116,23 +118,37 @@ func _rebuild() -> void:
 		var col := VBoxContainer.new()
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
 		empty_card.add_child(col)
-		var headline := UI.label("暂无开放牌桌", 22, UI.GOLD_BRIGHT)
-		headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		col.add_child(headline)
-		var hint := UI.label(empty_hint, 16, UI.MUTED)
-		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		col.add_child(hint)
+		_empty_title = UI.label(_empty_message[0], 22, UI.GOLD_BRIGHT)
+		_empty_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(_empty_title)
+		_empty_hint = UI.label(_empty_message[1], 16, UI.MUTED)
+		_empty_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(_empty_hint)
 		_stage.add_child(empty_card)
 		_labels.append({"control": empty_card, "point": Vector3.ZERO, "size": Vector2(460, 128), "centered": true})
 		_container.visible = false
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	else:
 		_container.visible = true
-		for index in range(page * 2, mini(page * 2 + 2, rooms.size())):
-			_build_room(rooms[index], Vector3(-3.65 if index % 2 == 0 else 3.65, 0, 0))
+		var first := page * 2
+		var count := mini(2, rooms.size() - first)
+		for index in count:
+			var x := (index - (count - 1) * 0.5) * 7.3
+			_build_room(rooms[first + index], Vector3(x, 0, 0))
 		_camera.make_current()
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_position_labels.call_deferred()
+
+func set_empty_message(title: String, hint: String) -> void:
+	_empty_message = [title, hint]
+	if rooms.is_empty() and is_instance_valid(_empty_title):
+		_empty_title.text = title
+		_empty_hint.text = hint
+
+func reveal_room(number: String) -> void:
+	var index := rooms.find_custom(func(room): return room.number == number)
+	if index >= 0:
+		_turn(index / 2 - page)
 
 func _build_room(room: Dictionary, center: Vector3) -> void:
 	var table := Table.new()
@@ -152,6 +168,7 @@ func _build_room(room: Dictionary, center: Vector3) -> void:
 		for z in [-1.2, 1.2]:
 			_box(center + Vector3(x, 0.24, z), Vector3(0.13, 0.48, 0.13), Color("594638"))
 	var heading := UI.label("%s · %s" % [room.number, room.name], 19, Color("#f2dc9b"))
+	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stage.add_child(heading)
 	_labels.append({"control": heading, "point": center, "size": Vector2(300, 34), "heading": true})

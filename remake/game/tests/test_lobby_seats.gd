@@ -64,6 +64,15 @@ func _browser() -> void:
 	browser.set_rooms(rooms)
 	check(browser.rooms[0].number=="1001" and browser.rooms[-1].number=="1000","available tables precede full tables")
 	check(browser._labels.filter(func(item): return not item.get("heading", false)).size() == 8, "only two tables' eight seat cards rendered")
+	browser.reveal_room("1000")
+	check(await _wait(func(): return browser.page == 2 and browser._labels.size() == 5), "room-number lookup shows the correct last page")
+	var full_seats := browser._labels.filter(func(item): return item.control is Button)
+	check(full_seats.size() == 4 and full_seats.all(func(item): return item.control.disabled), "all four targets on a full table are disabled")
+	var preview: Node3D = browser._world.get_children().filter(func(node): return node.get_meta("room_number", "") == "1000")[0]
+	check(is_zero_approx(preview.position.x), "the last single table is centered")
+	browser.set_rooms(rooms.slice(1, 2))
+	check(browser.page == 0 and not browser._pager.visible, "removing rooms clamps the page and hides unnecessary paging")
+	browser.set_rooms(rooms)
 	browser._pressed=true
 	browser.set_rooms([])
 	check(browser.rooms.size()==5,"publications do not move table targets during a press")

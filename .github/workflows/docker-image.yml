@@ -5,6 +5,7 @@ on:
     tags:
       - "V[0-9]*"
       - "v[0-9]*"
+      - "dongxiu-remake-*-v[0-9]*"
   workflow_dispatch:
 
 permissions:
@@ -20,8 +21,14 @@ env:
   GODOT_VERSION: "4.7.2"
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   image:
     name: Build and push server image
+    needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

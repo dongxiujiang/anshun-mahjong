@@ -34,7 +34,7 @@ func _run() -> void:
 	app._settings.update({"directory_url":"http://127.0.0.1:1"})
 	root.add_child(app)
 	check(app._mode == "online" and app._screen == "connect", "prepared boot opens the homepage without creating a game")
-	check(app._lobby_home.get_child(0).get_child_count() == 2, "homepage offers exactly solo and online")
+	check(app._online_results.is_visible_in_tree() and app._frame.find_children("*", "Button", true, false).any(func(b): return b.text == "单机" and b.is_visible_in_tree()), "home shows both solo and the online tables on first entry")
 	app._choose_mode("lan")
 	check(app._mode == "online" and app._view.is_empty(), "removed mode cannot be entered through a stale callback")
 	var old_ticket := {"mode":"lan", "room_number":"1234", "room_instance_id":"old", "member_token":"old", "address":"192.168.1.2", "port":7499}

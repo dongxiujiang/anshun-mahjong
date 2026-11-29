@@ -66,9 +66,9 @@
         </div>
 
         <div class="hero-showcase">
-          <img src="/screenshots/home-v245.jpg" alt="新版安卓主页：单机开局与在线茶馆两个入口">
+          <img src="/screenshots/home-v249.jpg" alt="OPPO 安卓实机主页，显示在线房间与四个座位">
           <div class="hero-caption">
-            <span><b>两个入口，一目了然</b> · 单机开局 · 在线茶馆</span>
+            <span><b>主页在线牌桌</b> · 单机开局 · 在线茶馆</span>
             <span>安卓实机画面</span>
           </div>
         </div>
@@ -81,10 +81,10 @@
         </article>
         <article class="card">
           <h2>在线茶馆</h2>
-          <p>创建房间或输入房号加入，与好友在同一张牌桌上对局。</p>
+          <p>主页直接显示在线牌桌。刷新列表后点空座加入，也可以创建房间或按房号找桌。</p>
         </article>
       </div>
-      <p class="startup-note"><strong>v2.4.8 更新</strong> · 优化牌桌设置切换与行牌流畅度。联机轮到你操作时，“返回牌桌”“取消”“保存”同排显示。</p>
+      <p class="startup-note"><strong>v2.4.9 更新</strong> · 在线牌桌已并入主页，可直接刷新并点空座加入。</p>
 
       <!-- Live Metrics Strip -->
       <div class="stats-strip" aria-label="服务器实时数据">
@@ -121,7 +121,7 @@
       <div class="section-head">
         <div>
           <h2>在线茶馆 · 实时房间与网页开桌</h2>
-          <p class="section-desc">查看正在开放的牌桌，或先在网页创建房间，再让好友打开客户端，选择在线茶馆并输入房号加入。</p>
+          <p class="section-desc">查看正在开放的牌桌，或先在网页创建房间，再让好友打开客户端，在主页刷新后点空座加入，或按房号查找。</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
           <button type="button" class="btn btn-sm" id="refresh-rooms-btn">刷新房间</button>
@@ -192,9 +192,9 @@
         </div>
       </div>
       <div class="gallery-grid">
-        <article class="shot-card" data-full="/screenshots/home-v245.jpg" data-caption="单机与在线，两种入口">
-          <img src="/screenshots/home-v245.jpg" loading="lazy" alt="单机与在线，两种入口">
-          <div class="shot-body"><h3>单机与在线，两种入口</h3><p>打开主页直接选择单机开局，或通过在线茶馆创建、加入好友房间。</p></div>
+        <article class="shot-card" data-full="/screenshots/home-v249.jpg" data-caption="主页上的在线牌桌">
+          <img src="/screenshots/home-v249.jpg" loading="lazy" alt="主页上的在线牌桌">
+          <div class="shot-body"><h3>主页上的在线牌桌</h3><p>OPPO 真机显示已开放的牌桌。点空座即可加入，单机和创建房间也在同一页。</p></div>
         </article>
         <article class="shot-card" data-full="/screenshots/loading-v245.jpg" data-caption="先准备资源，再进入主页">
           <img src="/screenshots/loading-v245.jpg" loading="lazy" alt="先准备资源，再进入主页">
@@ -273,6 +273,10 @@
             <button type="button" class="endpoint-btn" data-api="/v1/releases/latest">
               <span><span class="method">GET</span><code>/v1/releases/latest</code></span>
               <span style="color:var(--muted);font-size:0.8rem">最新版下载信息</span>
+            </button>
+            <button type="button" class="endpoint-btn" data-api="/v1/updates/manifest">
+              <span><span class="method">GET</span><code>/v1/updates/manifest</code></span>
+              <span style="color:var(--muted);font-size:0.8rem">客户端更新清单</span>
             </button>
           </div>
           <hr style="border:none;border-top:1px solid rgba(158,183,172,0.18);margin:16px 0">
