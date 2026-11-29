@@ -673,11 +673,8 @@ func connection_metrics() -> Dictionary:
 	var remote: ENetPacketPeer = _peer.get_peer(1)
 	if remote == null or remote.get_state() != ENetPacketPeer.STATE_CONNECTED:
 		return {"active": true, "mode": mode, "state": "connecting", "rtt_ms": -1, "local_host": false}
-	var last_rtt := remote.get_statistic(ENetPacketPeer.PEER_LAST_ROUND_TRIP_TIME)
-	var mean_rtt := remote.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)
 	var rtt_ms := -1
-	if last_rtt > 0.0:
-		rtt_ms = int(round(last_rtt))
-	elif mean_rtt >= 0.0 and mean_rtt < 500.0:
-		rtt_ms = int(round(mean_rtt))
+	# ENet starts at 500 ms. The first ACK sets this variance to at least one.
+	if remote.get_statistic(ENetPacketPeer.PEER_LAST_ROUND_TRIP_TIME_VARIANCE) > 0:
+		rtt_ms = int(remote.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
 	return {"active": true, "mode": mode, "state": "connected", "rtt_ms": rtt_ms, "local_host": false}

@@ -115,6 +115,7 @@ func _stale_after_resume(dice: Dice) -> Dictionary:
 	var member: Dictionary = game.join("member", "北", "early-link", NOW).ticket
 	check(member.seat == 0 and game.set_auto_play("early-link", member.room_instance_id, 1, true, NOW) == 1, "new owner explicitly delegates the seat taken from AI")
 	var delegated := game.ai_job(0, NOW)
+	check(job.view == delegated.view, "the same seat supplies identical AI inputs for a bot and a delegated human")
 	var tile: int = delegated.view.choices.discard_ids[0]
 	check(not game.submit_ai(job, "discard", tile, NOW), "former pure AI cannot act under the new human's separate authorization")
 	check(game.disconnect_human("early-link", NOW), "human disconnects while delegated work is outstanding")

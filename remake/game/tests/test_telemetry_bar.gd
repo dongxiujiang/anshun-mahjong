@@ -45,15 +45,20 @@ func _run() -> void:
 	var authority := Client.new()
 	root.add_child(authority)
 	check(authority.start_server("8866", 0), "independent authority starts for RTT test")
+	client._api.connected_to_server.connect(func():
+		check(client.connection_metrics().rtt_ms == -1, "handshake alone has no measured RTT"))
 	check(client.connect_room("127.0.0.1", authority.local_port, {"nickname":"测延迟", "player_id":"telemetry-player", "room_number":"8866"}), "online client connects")
 	var got_rtt := false
 	for _step in 30:
 		await create_timer(0.05).timeout
 		var m := client.connection_metrics()
 		if m.active and m.mode == "online" and m.state == "connected" and int(m.rtt_ms) >= 0:
+			var peer := client._peer.get_peer(1)
+			check(peer.get_statistic(ENetPacketPeer.PEER_LAST_ROUND_TRIP_TIME_VARIANCE) > 0
+				and m.rtt_ms == int(peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)), "HUD uses the current acknowledged RTT estimate")
 			got_rtt = true
 			break
-	check(got_rtt, "Live ENet peer reports a measured RTT, including sub-ms loopback rounding to zero")
+	check(got_rtt, "live ENet peer reports a measured RTT after acknowledgement")
 	client._reset()
 	authority._reset()
 	authority.queue_free()

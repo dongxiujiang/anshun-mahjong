@@ -21,7 +21,7 @@ func check(ok: bool, description: String) -> void:
 		printerr(description)
 
 func envelope(round_state, seat: int, instance := "teaching-room") -> Dictionary:
-	return {"room": {"room_instance_id": instance, "round_number": 1}, "seat": seat, "round": round_state.snapshot_for(seat)}
+	return {"room": {"room_instance_id": instance, "round_number": 1, "difficulty":"medium"}, "seat": seat, "round": round_state.snapshot_for(seat)}
 
 func new_round(deck: Array):
 	var state := RoundCore.new()
@@ -118,20 +118,25 @@ func _run() -> void:
 	var teacher := Controller.new()
 	root.add_child(teacher)
 	teacher.recommendation_changed.connect(func(result: Dictionary): results.append(result))
-	check(teacher.recommend(full, "medium") and results.is_empty(), "request returns before background calculation")
-	check(teacher.recommend(altered, "medium"), "irrelevant display motion does not replace a running calculation")
+	full.room.next_difficulty = "high"
+	check(teacher.recommend(full) and teacher._level == "medium" and results.is_empty(), "advisor follows the current room difficulty while next round has a pending change")
+	check(teacher.recommend(altered), "irrelevant display motion does not replace a running calculation")
 	await wait_for_count(1)
 	check(results.size() == 1 and results[0].room_instance_id == "teaching-room" and results[0].round_number == 1 and results[0].seat == 1 and results[0].prompt_id == board.prompt_id, "receives one scoped recommendation")
 	var first_result: Dictionary = results.back()
-	check(teacher.recommend(full, "medium") and results.size() == 1, "unchanged prompt does not repeat advice")
+	check(teacher.recommend(full) and results.size() == 1, "unchanged prompt does not repeat advice")
 	check(original == board.snapshot_for(1) and board.choices(1).discard_ids.has(first_result.tile_id), "showing advice never discards, declares or changes the clock")
-	teacher.recommend(full, "high")
-	check(results.back().is_empty(), "changing difficulty clears earlier text immediately")
-	teacher.recommend(envelope(win_board, 1, "new-room"), "low")
+	full.room.difficulty = "high"
+	teacher.recommend(full)
+	check(teacher._level == "high" and results.back().is_empty(), "new effective difficulty clears earlier text immediately")
+	var new_room := envelope(win_board, 1, "new-room")
+	new_room.room.difficulty = "low"
+	teacher.recommend(new_room)
+	check(teacher._level == "low", "entering a different room adopts its difficulty")
 	var expected := results.size() + 1
 	await wait_for_count(expected)
 	check(results.size() == expected and results.back().action == "self_win" and results.back().room_instance_id == "new-room", "old-room result cannot replace new-room hint, even with matching prompt number")
-	teacher.recommend(full, "low")
+	teacher.recommend(full)
 	teacher.cancel()
 	expected = results.size()
 	var deadline := Time.get_ticks_msec() + 300

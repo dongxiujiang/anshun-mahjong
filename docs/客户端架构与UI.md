@@ -76,7 +76,7 @@
 | **常驻叫牌与抬牌计数** | `src/app/TingAssistantOverlay.gd` | `听牌中 / 报听中` 固定显示在底左本家名片正上方，摸牌/出牌持续不消失、换听实时更新；抬起手牌仅在牌顶显示 `X · 已出 Y 张`（仅计场上弃牌与可见碰杠）并高亮同牌。 |
 | **100 昵称库与人机去重** | `src/domain/MahjongNames.gd`、`src/session/RoomSession.gd` | 100 个纯麻将主题汉字昵称，人机建房不重复抽取，人类加入或离开时自动去重防撞名。 |
 | **双路语音与名片印章** | `src/audio/VoiceController.gd`、`src/network/GameClient.gd`、`src/app/PlayerBadge.gd` | Android 在线房优先使用腾讯 GME 实时语音（自动读取 `_online_url()` 鉴权），GME 不可用或局域网环境自动无缝回退至 ENet PCM 语音中继；名片旁显示红金 `[庄]`、翠玉 `[听]`，真人分数旁固定展示 `开启中 / 麦开 / 麦关` 与 `发言中 / 收听中 / 已静音`。 |
-| **实时 FPS 与网络延迟** | `src/app/StatusTelemetryBar.gd`、`src/network/GameClient.gd` | 常驻安全区右上角空白区（宽屏单行、窄屏双行，零遮挡），2 Hz 平滑刷新 FPS；局域网/在线服务器基于 ENet 传输层 `PEER_LAST_ROUND_TRIP_TIME` 实时显示连接状态点与毫秒延迟（<60ms 绿 / 60–149ms 金 / ≥150ms 红，以及连接中/重连中/已断开）。 |
+| **实时 FPS 与网络延迟** | `src/app/StatusTelemetryBar.gd`、`src/network/GameClient.gd` | 安全区右上角每秒刷新两次。在线房间握手成功后先显示“已连接”，收到首次确认包后显示 ENet 的当前平滑往返耗时 `PEER_ROUND_TRIP_TIME`（<60ms 绿 / 60–149ms 金 / ≥150ms 红）。连接中、重连中和已断开各有状态提示。 |
 | **战绩与图鉴** | `src/app/CareerPanel.gd`、`PlayerProgress.gd` | 本地统计胜率、连胜、段位与冲锋鸡/大牌图鉴解锁。 |
 | **在线更新与 `.pck` 热补丁** | `src/app/PatchBoot.gd`、`UpdateManager.gd`、`UpdateDialog.gd` | 首顺位 autoload `PatchBoot` 在 `_init()` 预挂载通过 `base_id`/`engine`/`platform`、`GDPC` 魔数与 SHA-256 校验的 `.pck` 热补丁，配备原子状态文件与 20 秒启动失败自动回退看门狗；`UpdateManager` 请求 `/v1/updates/manifest` 自动区分免重装 `.pck` 热补丁与完整安装包（支持安全 302 分流校验、局中禁止重启、headless 静默）；设置页顶部与大厅右上角均提供手动「检查更新」与版本回退弹窗。 |
 

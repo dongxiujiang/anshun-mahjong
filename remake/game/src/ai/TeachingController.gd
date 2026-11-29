@@ -8,7 +8,8 @@ var _worker := Scheduler.new(Teaching.recommend_one)
 var _current := {}
 var _level := ""
 
-func recommend(full_view: Dictionary, difficulty: String) -> bool:
+func recommend(full_view: Dictionary) -> bool:
+	var difficulty := str(full_view.get("room", {}).get("difficulty", ""))
 	var next := Teaching.job_for(full_view, difficulty)
 	if next.is_empty():
 		cancel()

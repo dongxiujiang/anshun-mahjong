@@ -54,6 +54,8 @@ func _run() -> void:
 	check(_app._screen == "connect" and _app._settings.player_id() == identity and _app._settings.profile().nickname == "模拟牌友A1", "restart goes straight to lobby with the saved name and identity")
 	_press("设置")
 	var panel = _settings_panel()
+	var defaults: Dictionary = panel.values()
+	check(defaults.quality == "soft_smooth" and defaults.difficulty == "medium", "new player's settings show soft smooth quality and medium bots")
 	panel._fields.voice_pack.select(3)
 	_press("个人资料")
 	editor = _app._profile_setup
@@ -72,6 +74,7 @@ func _run() -> void:
 	check(_app._screen == "connect" and _app._settings.profile().voice_pack == "gaoxiaonv" and _app._settings.profile().nickname == "中", "saving voice preference leaves the nickname and character independent")
 	_press("单机")
 	check(not _app._view.is_empty(), "lobby still starts a real game")
+	check(_app._table.quality == "soft_smooth" and _app._view.get("room", {}).get("difficulty") == "medium", "first solo table uses soft smooth quality and medium bots")
 	_app._open_settings()
 	check(_app._screen == "settings" and _button("个人资料") == null and _settings_panel()._fields.has("voice_pack"), "room settings allow voice but never profile edits")
 	await _close()
@@ -94,6 +97,7 @@ func _check_pending_online_restore(path: String) -> void:
 	previous.name = "PreviousProfileClient"
 	root.add_child(previous)
 	var prefs := Settings.new(path)
+	check(prefs.update({"quality": "detail", "difficulty": "low"}), "save alternative quality and bot level")
 	var profile := prefs.profile()
 	profile.merge({"player_id": prefs.player_id(), "mode": "online", "room_number": number})
 	previous.connect_room("127.0.0.1", authority.local_port, profile)
@@ -109,6 +113,7 @@ func _check_pending_online_restore(path: String) -> void:
 	previous.queue_free()
 	multiplayer_poll = false
 	_start(path)
+	check(_app._table.quality == "detail" and _app._settings.profile().difficulty == "low", "restart respects both saved choices")
 	# Directory verification has its own integration suite; use its verified endpoint here.
 	_app._recovery_ticket = ticket.duplicate(true)
 	_app._connect_recovery(ticket, "127.0.0.1", authority.local_port)

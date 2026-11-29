@@ -1906,7 +1906,7 @@ func _request_teaching() -> void:
 	if _choices().is_empty():
 		_teaching.cancel()
 		_teaching_status.text = "等待你的操作"
-	elif _teaching.recommend(_view, _settings.profile().difficulty):
+	elif _teaching.recommend(_view):
 		if _teaching_status.text.is_empty() or _teaching_status.text == "等待你的操作":
 			_teaching_status.text = "正在分析"
 
