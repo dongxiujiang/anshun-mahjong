@@ -2,10 +2,73 @@ param(
     [string]$GodotExe = "C:\Users\xiu\Desktop\Godot_v4.7.2-stable_win64.exe",
     [string]$Preset = "Android Internal QA",
     [string]$OutputApk = "C:\Users\xiu\Desktop\Mahjong-Godot\build\dongxiu-remake-25d.apk",
-    [switch]$Release
+    [switch]$Release,
+    [string]$JavaHome = "",
+    [string]$AndroidHome = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+function Get-Java17Output([string]$JavaBin) {
+    if (-not (Test-Path -LiteralPath $JavaBin -PathType Leaf)) { return }
+
+    $ErrorActionPreference = "Continue"
+    $output = (& $JavaBin -XshowSettings:properties -version 2>&1) -join "`n"
+    if ($LASTEXITCODE -eq 0 -and $output -match '(?m)^(?:openjdk|java) version "17(?:[.+-][^"]*)?"') {
+        return $output
+    }
+}
+
+function Find-JavaHome([string]$RequestedHome, [string]$BuildDir) {
+    $roots = @(
+        (Join-Path $BuildDir "tools\java"),
+        "C:\Program Files\Eclipse Adoptium",
+        "C:\Program Files\Microsoft",
+        "C:\Program Files\Java"
+    )
+    $candidates = @($RequestedHome, $env:JAVA_HOME) + @(foreach ($root in $roots) {
+        Get-ChildItem -LiteralPath $root -Directory -Filter "jdk-17*" -ErrorAction SilentlyContinue |
+            Sort-Object -Property @{
+                Expression = {
+                    if ($_.Name -match '^jdk-(17(?:\.\d+){1,3})') { [version]$Matches[1] } else { [version]'17.0' }
+                }
+            }, @{
+                Expression = { if ($_.Name -match '\+(\d+)') { [int]$Matches[1] } else { 0 } }
+            }, Name -Descending | Select-Object -ExpandProperty FullName
+    })
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Get-Java17Output (Join-Path $candidate "bin\java.exe"))) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+
+    foreach ($java in (Get-Command java.exe -CommandType Application -All -ErrorAction SilentlyContinue)) {
+        $output = Get-Java17Output $java.Source
+        if ($output -match '(?m)^\s*java\.home\s*=\s*(.+)$') {
+            $candidate = $Matches[1].Trim()
+            if (Test-Path -LiteralPath (Join-Path $candidate "bin\java.exe") -PathType Leaf) {
+                return $candidate
+            }
+        }
+    }
+
+    throw 'No usable JDK 17 found. Install it under build\tools\java\jdk-17... with bin\java.exe, pass -JavaHome, or set $env:JAVA_HOME to the JDK 17 directory.'
+}
+
+function Find-AndroidHome([string]$RequestedHome, [string]$BuildDir) {
+    $candidates = @($RequestedHome, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $BuildDir "tools\android-sdk"))
+    if ($env:LOCALAPPDATA) { $candidates += Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+    foreach ($candidate in $candidates) {
+        if (-not $candidate) { continue }
+        foreach ($component in @("platforms", "build-tools", "platform-tools")) {
+            if (Test-Path -LiteralPath (Join-Path $candidate $component) -PathType Container) {
+                return (Resolve-Path -LiteralPath $candidate).Path
+            }
+        }
+    }
+
+    throw 'No Android SDK found. Install it under build\tools\android-sdk, pass -AndroidHome, or set $env:ANDROID_HOME or $env:ANDROID_SDK_ROOT to the SDK directory. It must contain platforms, build-tools, or platform-tools.'
+}
 
 function Assert-ReleaseEngine($ApkArchive, [string]$TemplatePath) {
     $template = [System.IO.Compression.ZipFile]::OpenRead($TemplatePath)
@@ -40,8 +103,8 @@ if ($projectConfig -notcontains "version_code=$($Version.version_code)" -or
     throw "The in-game update version must match remake/version.json before export."
 }
 $BuildDir = Join-Path $RepoRoot "build"
-$JavaHome = Join-Path $BuildDir "tools\java\jdk-17.0.16+8"
-$AndroidHome = Join-Path $BuildDir "tools\android-sdk"
+$JavaHome = Find-JavaHome $JavaHome $BuildDir
+$AndroidHome = Find-AndroidHome $AndroidHome $BuildDir
 $AndroidUserHome = Join-Path $BuildDir "android-home"
 $GradleTmp = Join-Path $BuildDir "gradle-tmp"
 $StaleAssetsDir = Join-Path $GameDir "android\build\src\main\assets"
@@ -67,10 +130,6 @@ if ((Split-Path -Leaf $OutputApk) -match '^dongxiu-mahjong-\d' -and -not $Releas
 }
 
 $JavaBin = Join-Path $JavaHome "bin\java.exe"
-if (-not (Test-Path $JavaBin)) {
-    throw "JDK not found: $JavaBin"
-}
-
 Write-Host "[1/4] Checking Java runtime..." -ForegroundColor Cyan
 $prevPref = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
@@ -116,7 +175,10 @@ if ($godotExit -ne 0 -or -not (Test-Path $OutputApk)) {
 
 Write-Host "[4/4] Verifying APK signature and metadata..." -ForegroundColor Cyan
 Write-Host "  Expected version: $($Version.version) (code $($Version.version_code))"
-$BuildToolsDir = Get-ChildItem (Join-Path $AndroidHome "build-tools") -Directory | Sort-Object Name -Descending | Select-Object -First 1
+$BuildToolsPath = Join-Path $AndroidHome "build-tools"
+$BuildToolsDir = if (Test-Path -LiteralPath $BuildToolsPath -PathType Container) {
+    Get-ChildItem -LiteralPath $BuildToolsPath -Directory | Sort-Object Name -Descending | Select-Object -First 1
+}
 if ($BuildToolsDir) {
     $ApkSigner = Join-Path $BuildToolsDir.FullName "apksigner.bat"
     if (Test-Path $ApkSigner) {

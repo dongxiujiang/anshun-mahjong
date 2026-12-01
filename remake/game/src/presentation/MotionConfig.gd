@@ -28,7 +28,6 @@ const PRESETS := {
 			"press_y_offset": 0.0,
 			"ease_trans": Tween.TRANS_QUAD,
 			"release_trans": Tween.TRANS_QUAD,
-			"glow_enabled": false,
 		},
 		# 2. 局内圆形动作按钮（碰/杠/胡/过）
 		"action_button": {
@@ -154,7 +153,6 @@ const PRESETS := {
 			"press_y_offset": 1.5,
 			"ease_trans": Tween.TRANS_CUBIC,
 			"release_trans": Tween.TRANS_BACK,
-			"glow_enabled": true,
 		},
 		# 2. 局内圆形动作按钮（同步弹出 + 弹簧回弹 + 胡牌呼吸光晕）
 		"action_button": {

@@ -66,7 +66,7 @@ def run(godot):
             assert code == 200 and "text/css" in hdrs.get("Content-Type", "")
             code, hdrs, _ = fetch_raw(base + "/app.js")
             assert code == 200 and "javascript" in hdrs.get("Content-Type", "")
-            code, hdrs, _ = fetch_raw(base + "/screenshots/gameplay-ting.jpg")
+            code, hdrs, _ = fetch_raw(base + "/screenshots/gameplay-v245.jpg")
             assert code == 200 and "image/jpeg" in hdrs.get("Content-Type", "")
 
             # 2. Path traversal and unknown route keep strict JSON 404 without "reason"
