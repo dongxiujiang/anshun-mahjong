@@ -129,16 +129,32 @@
       if (!ok) throw new Error(data.error || "failed");
       const list = data.releases || [];
       if (list.length > 0 && !latestRelease) applyLatestRelease(list[0]);
+      const archLinks = $("hero-arch-links");
+      if (archLinks) {
+        const topVer = list[0]?.version;
+        const perArch = topVer ? list.filter((r, i) => i > 0 && r.version === topVer) : [];
+        if (perArch.length > 0) {
+          archLinks.innerHTML = `<span>单架构分流：</span>` + perArch.map((r) => {
+            const label = r.architecture === "arm64-v8a" ? "arm64-v8a 真机精简版" : r.architecture === "x86_64" ? "x86_64 模拟器版" : r.architecture;
+            return `<a class="btn btn-sm" href="${esc(r.download_url)}">⬇ ${esc(label)} (${r.size_mb} MB)</a>`;
+          }).join("");
+          archLinks.style.display = "flex";
+        } else {
+          archLinks.style.display = "none";
+        }
+      }
       if (list.length === 0) {
         box.innerHTML = `<div class="empty-state">暂未上传客户端安装包，服务端上传 APK 后将自动显示在此处。</div>`;
         return;
       }
+      const topVer = list[0]?.version;
       box.innerHTML = list.map((rel, idx) => {
         const notes = (rel.changelog || []).map((line) => `<li>${esc(line)}</li>`).join("");
+        const badgeText = idx === 0 ? "推荐通用版" : rel.version === topVer ? `${esc(rel.architecture)} 精简版` : "";
         return `
           <div class="release-item">
             <div>
-              <h3>东秀麻将 v${esc(rel.version)} ${idx === 0 ? '<span class="tag" style="margin-left:8px;vertical-align:middle">推荐最新</span>' : ""}</h3>
+              <h3>东秀麻将 v${esc(rel.version)} ${badgeText ? `<span class="tag" style="margin-left:8px;vertical-align:middle">${badgeText}</span>` : ""}</h3>
               <div class="release-meta">
                 <span>文件：<strong>${esc(rel.filename)}</strong></span>
                 <span>大小：<strong>${rel.size_mb} MB</strong></span>

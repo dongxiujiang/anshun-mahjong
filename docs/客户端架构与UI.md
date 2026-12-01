@@ -1,6 +1,6 @@
-# 客户端架构与 UI 说明（v2.4.11）
+# 客户端架构与 UI 说明（v2.4.12）
 
-当前源码为 v2.4.11 / Build 18，使用协议 4。客户端基于 Godot 4.7.2 的 GL Compatibility 渲染后端，面向 Android 横屏设备与 Windows 桌面，工程位于 [`remake/game/`](../remake/game/)。
+当前源码为 v2.4.12 / Build 19，使用协议 4。客户端基于 Godot 4.7.2 的 GL Compatibility 渲染后端，面向 Android 横屏设备与 Windows 桌面，工程位于 [`remake/game/`](../remake/game/)。
 
 以下带日期的修订保留当时的变更和验收背景。当前界面、渲染与模块说明见下方第一至第四节。
 

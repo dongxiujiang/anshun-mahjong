@@ -190,6 +190,26 @@ if ($BuildToolsDir) {
             throw "APK signature verification failed (exit code $signExit)."
         }
     }
+    $Aapt2 = Join-Path $BuildToolsDir.FullName "aapt2.exe"
+    if (Test-Path $Aapt2) {
+        $ErrorActionPreference = "Continue"
+        $badging = (& $Aapt2 dump badging $OutputApk 2>&1) -join "`n"
+        $aaptExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevPref
+        if ($aaptExit -ne 0) { throw "aapt2 dump badging failed (exit code $aaptExit)." }
+        if ($badging -notmatch "package: name='com\.anshun\.mahjong\.remake\.qa'\s+versionCode='$($Version.version_code)'\s+versionName='$([regex]::Escape($Version.version))'") {
+            $firstLine = ($badging -split "`n" | Select-Object -First 1)
+            throw "APK manifest verification failed: expected com.anshun.mahjong.remake.qa $($Version.version) ($($Version.version_code)), got: $firstLine"
+        }
+        if ($Release) {
+            $ErrorActionPreference = "Continue"
+            $manifestTree = (& $Aapt2 dump xmltree $OutputApk --file AndroidManifest.xml 2>&1) -join "`n"
+            $ErrorActionPreference = $prevPref
+            if ($manifestTree -match 'android:debuggable[^\r\n]*=(true|0xffffffff)') {
+                throw "Release verification failed: AndroidManifest.xml has debuggable=true."
+            }
+        }
+    }
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem

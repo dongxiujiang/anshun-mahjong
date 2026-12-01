@@ -1,6 +1,6 @@
-# 东秀麻将 · 安顺捉鸡（v2.4.11）
+# 东秀麻将 · 安顺捉鸡（v2.4.12）
 
-基于 **Godot 4.7.2** 打造的 **新中式 2.5D 安顺捉鸡麻将**。当前源码为 v2.4.11 / Build 18，包含 Android / Windows 客户端、协议 4 权威无头联机服务端（Python 目录接口与 Godot 无头牌桌进程）和官方门户网站前后端。
+基于 **Godot 4.7.2** 打造的 **新中式 2.5D 安顺捉鸡麻将**。当前源码为 v2.4.12 / Build 19，包含 Android / Windows 客户端、协议 4 权威无头联机服务端（Python 目录接口与 Godot 无头牌桌进程）和官方门户网站前后端。
 
 ---
 
@@ -76,7 +76,7 @@ python -X utf8 remake/game/tools/run_checks.py --godot "C:\path\to\Godot_v4.7.2-
 powershell -ExecutionPolicy Bypass -File "remake\tools\build_android_apk.ps1"
 ```
 
-默认使用 `Android Internal QA` 预设（`arm64-v8a` 与 `x86_64`），输出到 `build/dongxiu-remake-25d.apk`。脚本查找 JDK 17 和 Android SDK，检查包内资源，并在找到 `apksigner` 时验签。正式包使用 `Android Release (arm64-v8a)` 预设。本分支的 Android 验收状态见 [发布与测试记录](docs/发布与测试记录.md)。
+默认使用 `Android Internal QA` 预设（`arm64-v8a` 与 `x86_64`），输出到 `build/dongxiu-remake-25d.apk`。脚本查找 JDK 17 和 Android SDK，检查包内资源、包名/版本号/`Release` 引擎，并在找到 `apksigner` 时验签。正式发布提供三套预设：`Android Release (arm64-v8a + x86_64)` 通用包、`Android Release (arm64-v8a)` 安卓真机精简版与 `Android Release (x86_64)` 模拟器精简版，官网支持单架构分流下载。本分支的 Android 验收状态见 [发布与测试记录](docs/发布与测试记录.md)。
 
 ### 3. 运行服务端 + 官方门户（本地或 Docker）
 
@@ -106,6 +106,6 @@ sh deploy.sh mj.dongxiu.fun
 ## 文档导航
 
 - 安顺捉鸡、报听、番型与碰杠摆放 [规则玩法与计分](docs/规则玩法与计分.md)
-- v2.4.11 界面流程、画质与模块职责 [客户端架构与 UI](docs/客户端架构与UI.md)
+- v2.4.12 界面流程、画质与模块职责 [客户端架构与 UI](docs/客户端架构与UI.md)
 - 协议 4 接口、门户 REST API 与部署架构 [服务端与官网前后端](docs/服务端与官网前后端.md)
 - 版本变更、工程加固及验收状态 [发布与测试记录](docs/发布与测试记录.md)
