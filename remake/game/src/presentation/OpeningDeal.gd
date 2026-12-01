@@ -9,6 +9,8 @@ const SPREAD := 0.12
 const FLIP := 0.12
 const RACK := 0.10
 const INSERT := Pace.ACTION_SECONDS
+const OPPOSITE_LIFT_SCALE := 0.7
+const OPPOSITE_INSERT_INSET := 0.65
 
 signal progress(seat: int, sorted: bool)
 
@@ -54,6 +56,10 @@ func play(table, groups: Array, destinations: Dictionary) -> void:
 			for i in cards.size(): _ranks[cards[i]] = i
 	for turn in 4:
 		var seat: int = groups[turn].seat
+		# The far rack has less space above it in the camera frame.
+		var opposite := posmod(seat - int(table.viewer), 4) == 2
+		var lift_scale := OPPOSITE_LIFT_SCALE if opposite else 1.0
+		var insert_inset := Layout.facing(seat) * Vector3.FORWARD * OPPOSITE_INSERT_INSET if opposite else Vector3.ZERO
 		var track: Tween = table.create_tween().set_trans(opening_trans).set_ease(Tween.EASE_OUT)
 		tracks[seat] = track
 		if turn > 0:
@@ -66,9 +72,9 @@ func play(table, groups: Array, destinations: Dictionary) -> void:
 			for key in group.cards:
 				keys[key] = seat
 				poses[key] = table.tiles[key].transform
-			var spent := _pickup(track, table.tiles, group, row, poses, destinations)
+			var spent := _pickup(track, table.tiles, group, row, poses, destinations, lift_scale)
 			track.tween_callback(_received.bind(seat, row.size()))
-			_queue_insertions(seat, group.cards.size(), row, poses, destinations, backlog)
+			_queue_insertions(seat, group.cards.size(), row, poses, destinations, backlog, insert_inset)
 			var budget := INF if pass_index == 3 else 4 * CADENCE - spent
 			var left := _sort_during(track, table.tiles, backlog, budget, opening_trans)
 			if pass_index < 3 and left > 0.00001:
@@ -106,14 +112,14 @@ static func _move(track: Tween, tiles: Dictionary, poses: Dictionary, goals: Dic
 		poses[key] = goals[key]
 
 # Carry both stacks together, preserving their centre spacing while changing seat orientation.
-static func _carry(t: float, nodes: Array, starts: Array, ends: Array, turn: float) -> void:
+static func _carry(t: float, nodes: Array, starts: Array, ends: Array, turn: float, arc_height: float) -> void:
 	var from_axis: Vector3 = starts[-1].origin - starts[0].origin
 	var to_axis: Vector3 = ends[-1].origin - ends[0].origin
 	if nodes.size() == 4:
 		from_axis = starts[2].origin - starts[0].origin
 		to_axis = ends[2].origin - ends[0].origin
 	var center: Vector3 = starts[0].origin.lerp(ends[0].origin, t)
-	center.y += sin(PI * t) * Layout.LONG
+	center.y += sin(PI * t) * arc_height
 	var axis := from_axis.rotated(Vector3.UP, turn * t).normalized() * lerpf(from_axis.length(), to_axis.length(), t)
 	for i in nodes.size():
 		var pose: Transform3D = starts[i].interpolate_with(ends[i], t)
@@ -122,7 +128,7 @@ static func _carry(t: float, nodes: Array, starts: Array, ends: Array, turn: flo
 			pose.origin.y -= Layout.THICK
 		nodes[i].transform = pose
 
-func _pickup(track: Tween, tiles: Dictionary, group: Dictionary, row: Array, poses: Dictionary, dest: Dictionary) -> float:
+func _pickup(track: Tween, tiles: Dictionary, group: Dictionary, row: Array, poses: Dictionary, dest: Dictionary, lift_scale: float) -> float:
 	var seat: int = group.seat
 	var cards: Array = group.cards
 	var timing:=pickup_scale(cards.size(),str(group.style))
@@ -147,7 +153,7 @@ func _pickup(track: Tween, tiles: Dictionary, group: Dictionary, row: Array, pos
 	if cards.size() == 4:
 		var source_axis: Vector3 = starts[2].origin - starts[0].origin
 		turn = source_axis.signed_angle_to(stacks[2].origin - stacks[0].origin, Vector3.UP)
-	track.tween_method(_carry.bind(nodes, starts, stacks, turn), 0.0, 1.0, CARRY*timing)
+	track.tween_method(_carry.bind(nodes, starts, stacks, turn, Layout.LONG * lift_scale), 0.0, 1.0, CARRY*timing)
 	var pairs := [bottom]
 	var spent := CARRY*timing
 	if cards.size() == 4 and group.style == "a":
@@ -176,7 +182,7 @@ func _pickup(track: Tween, tiles: Dictionary, group: Dictionary, row: Array, pos
 			# Turn toward the owner first. Flat, masked views keep opaque geometry.
 			var turned := goal
 			turned.origin = poses[key].origin.lerp(goal.origin, 0.55)
-			turned.origin.y = maxf(goal.origin.y, poses[key].origin.y) + Layout.LONG * 0.65
+			turned.origin.y = maxf(goal.origin.y, poses[key].origin.y) + Layout.LONG * 0.65 * lift_scale
 			flip[key] = turned
 		_move(track, tiles, poses, flip, FLIP*timing)
 		_move(track, tiles, poses, rack, RACK*timing)
@@ -184,7 +190,7 @@ func _pickup(track: Tween, tiles: Dictionary, group: Dictionary, row: Array, pos
 	return spent
 
 # The projected final order supplies ranks for both visible IDs and opaque opponent keys.
-func _queue_insertions(seat: int, added: int, row: Array, poses: Dictionary, dest: Dictionary, queue: Array) -> void:
+func _queue_insertions(seat: int, added: int, row: Array, poses: Dictionary, dest: Dictionary, queue: Array, inset: Vector3) -> void:
 	var right := Layout.facing(seat) * Vector3.RIGHT
 	for i in range(row.size() - added, row.size()):
 		var key = row[i]
@@ -194,9 +200,11 @@ func _queue_insertions(seat: int, added: int, row: Array, poses: Dictionary, des
 		if slot == i:
 			continue
 		var raised: Transform3D = poses[key]
-		raised.origin.y += Layout.LONG + 0.12
+		# Shift toward the felt while preserving clearance over the standing rack tiles.
+		raised.origin += Vector3.UP * (Layout.LONG + 0.12) + inset
 		var target := _rack_pose(seat, slot, key, dest)
 		var over := target
+		over.origin += inset
 		over.origin.y = raised.origin.y
 		_queue_move(queue, poses, {key: raised}, INSERT * 0.25)
 		var slide := {key: over}

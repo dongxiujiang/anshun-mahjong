@@ -2018,6 +2018,9 @@ func _refresh_actions() -> void:
 			button.apply_quality(_table.quality)
 			button.disabled = disabled
 			_buttons.add_child(button)
+	_buttons.visible = not key.auto_play and _buttons.get_child_count() > 0
+	if not _buttons.visible:
+		return
 	const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 	for index_from_right in _buttons.get_child_count():
 		var button := _buttons.get_child(-1 - index_from_right) as TableActionButton
@@ -2134,6 +2137,7 @@ func _apply_hud_layout() -> void:
 	_fit_action_buttons(false)
 	HudLayout.apply(_hud_items(), editable_hud_controls(), _safe)
 	if _screen == "play":
+		_clear_action_strip()
 		_refresh_smart_assist()
 	if is_instance_valid(_telemetry_bar) and _telemetry_bar.visible:
 		_telemetry_bar.refresh_now()
@@ -2141,6 +2145,27 @@ func _apply_hud_layout() -> void:
 		_constrain_settlement()
 		_clear_settlement_side_names()
 		_position_next_round()
+
+func _clear_action_strip() -> void:
+	if not _buttons.is_visible_in_tree(): return
+	var strip := _buttons.get_global_rect()
+	var obstacles: Array[Rect2] = []
+	# Project the landing positions so the row clears tiles that are still moving into place.
+	for key in _table.tiles:
+		var tile: MeshInstance3D = _table.tiles[key]
+		if tile.get_meta("seat", -1) != _table.viewer or tile.get_meta("zone", "") not in ["meld", "chicken"]: continue
+		var pose: Transform3D = _table.global_transform * _table._destinations[key]
+		var box := tile.get_aabb()
+		var bounds := Rect2(_table_screen_point(pose * box.position), Vector2.ZERO)
+		for corner in range(1, 8):
+			bounds = bounds.expand(_table_screen_point(pose * box.get_endpoint(corner)))
+		obstacles.append(bounds.grow(4.0))
+	var start_y := strip.position.y
+	obstacles.sort_custom(func(a: Rect2, b: Rect2): return a.position.y > b.position.y)
+	for bounds in obstacles:
+		if strip.intersects(bounds):
+			strip.position.y = maxf(_safe.global_position.y, bounds.position.y - strip.size.y)
+	_buttons.offset_transform_position.y += (strip.position.y - start_y) / _hud.get_global_transform().get_scale().y
 
 func _update_restore_button() -> void:
 	if not is_instance_valid(_restore_button): return

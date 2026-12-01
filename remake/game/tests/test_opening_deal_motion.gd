@@ -151,8 +151,46 @@ func _run() -> void:
 	check(elapsed >= 15 * Deal.CADENCE + Deal.Pace.ACTION_SECONDS, "network fallback covers the final physical receipt")
 	for table in tables:
 		table.free()
+	_test_far_flight()
 	print("Opening deal motion: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
+
+func _test_far_flight() -> void:
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	root.add_child(viewport)
+	for resolution in [Vector2i(1280, 720), Vector2i(1920, 864), Vector2i(2400, 1080)]:
+		viewport.size = resolution
+		var table := Table.new()
+		viewport.add_child(table)
+		table.set_safe_insets(Vector4(4, 4, 4, 4))
+		for style in ["a", "b"]:
+			for viewer in 4:
+				var far_seat := (viewer + 2) % 4
+				var game := Round.new()
+				game.start(far_seat, 5, 2, Catalog.values(167))
+				var shared := Mirror.new(false)
+				shared.sync(game)
+				var snapshot := game.snapshot_for(viewer)
+				shared.project(game, snapshot)
+				snapshot.deal_styles = [style, style, style, style]
+				table.show_full_wall(viewer)
+				table.apply_view(snapshot)
+				var track: Tween = table._opening.tracks[far_seat]
+				track.pause()
+				var ceiling := INF
+				var keys: Array = snapshot.players[far_seat].display.deal_keys
+				var steps := 0
+				while steps < 2000 and track.is_valid() and track.custom_step(1.0 / 120.0):
+					steps += 1
+					for key in keys:
+						var tile: MeshInstance3D = table.tiles[key]
+						for corner in 8:
+							var point := table.camera.unproject_position(tile.global_transform * tile.get_aabb().get_endpoint(corner))
+							ceiling = minf(ceiling, point.y)
+				check(steps > 0 and steps < 2000 and ceiling > 1.0, "far seat %d style %s stays below the top edge at %s (%.2f px)" % [far_seat, style, resolution, ceiling])
+		table.free()
+	viewport.free()
 
 func _step(tables: Array, duration: float) -> void:
 	for table in tables:

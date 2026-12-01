@@ -3,6 +3,7 @@ extends SceneTree
 const Table = preload("res://src/presentation/TableView.gd")
 const TileArt = preload("res://src/presentation/TileArt.gd")
 const Round = preload("res://src/domain/Round.gd")
+const Room = preload("res://src/session/RoomSession.gd")
 const Catalog = preload("res://src/domain/TileCatalog.gd")
 const Main = preload("res://scenes/Main.tscn")
 const Settings = preload("res://src/app/AppSettings.gd")
@@ -31,6 +32,7 @@ func _run() -> void:
 	await _test_overlay_clearance()
 	await _test_table()
 	await _test_main()
+	await _test_action_clearance()
 	await _test_settlement()
 	print("UX polish: %d checks, %d failures" % [_checks, _failures])
 	quit(1 if _failures else 0)
@@ -363,6 +365,73 @@ func _test_main_controls(app, real_view: Dictionary, ids: Array) -> void:
 	table._release(point)
 	_check(not app._round_projection.players[int(real_view.seat)].hand.any(func(face): return int(face.id) == id), "a slow second tap submits the already selected tile")
 	_check(table._discard_marker.visible and table._discard_marker.mesh.material.emission_energy_multiplier > 0.72, "latest discard remains marked with brighter gold")
+
+func _test_action_clearance() -> void:
+	var viewport := SubViewport.new()
+	root.add_child(viewport)
+	var path := "user://action-clearance-%d.cfg" % Time.get_ticks_usec()
+	var app = Main.instantiate()
+	app.table_play_only = true
+	app._settings = Settings.new(path)
+	app._settings.save_profile("操作区测试", 1)
+	viewport.add_child(app)
+	app._mode = "solo"
+	var game := Round.new()
+	game.start(0, 4, 2, Catalog.values(418))
+	game.begin_dealer_turn()
+	var view := game.snapshot_for(0)
+	var chicken_id: int = view.wall_slots.pop_back()
+	var meld_ids := [view.wall_slots.pop_back(), view.wall_slots.pop_back(), view.wall_slots.pop_back()]
+	view.players[0].discards = [{"id": chicken_id, "value": "tiao1"}]
+	view.charge_chickens = {"tiao1": {"discard_id": chicken_id, "location": "discard"}}
+	# Restore the chicken on the right of the public row, where the action strip can cover it.
+	var layout: Dictionary = app._table.custom_profile.data
+	var region: Dictionary = layout.regions["0/public_front"]
+	var chicken_size := Vector2(Table.Layout.LONG, Table.Layout.WIDTH) * float(region.scale)
+	view.players[0].public_layout_hash = JSON.stringify(layout).sha256_text()
+	view.players[0].public_regions = {"c" + str(chicken_id): {
+		"region": "0/public_front", "rect": [region.width * 0.5 - chicken_size.x, 1.0, chicken_size.x, chicken_size.y],
+		"far": Table.Layout.WIDTH * 0.5,
+	}}
+	view.players[0].melds = [{"kind": "pung", "tile": "tong5", "tile_ids": meld_ids}]
+	view.players[0].public_order = ["c" + str(chicken_id), "m0"]
+	view.phase = "response"
+	view.choices = {"prompt_id": view.prompt_id, "actions": ["pong", "kong", "win", "pass"]}
+	var room := Room.new("4628").snapshot(100)
+	room.phase = Room.Phase.IN_ROUND
+	var projection := {"room": room, "round": view, "seat": 0}
+	app._view_changed(projection)
+	for resolution in [Vector2i(1280, 720), Vector2i(1920, 864), Vector2i(2400, 1080)]:
+		viewport.size = resolution
+		await process_frame
+		await process_frame
+		_check(app._board_world.size == resolution, "table viewport matches %s" % resolution)
+		var pass_button: Button = app._buttons.get_child(-1)
+		_check(pass_button.action == "pass" and pass_button.is_visible_in_tree() and not pass_button.disabled,
+			"manual pass is visible and enabled at %s" % resolution)
+		var rect: Rect2 = app._buttons.get_global_rect()
+		var public_tiles := 0
+		for id in meld_ids + [chicken_id]:
+			var tile: MeshInstance3D = app._table.tiles[id]
+			if tile.get_meta("seat") != 0 or tile.get_meta("zone") not in ["meld", "chicken"]: continue
+			public_tiles += 1
+			var bounds := Rect2()
+			for corner in 8:
+				var point: Vector2 = app._table_screen_point(tile.global_transform * tile.get_aabb().get_endpoint(corner))
+				bounds = Rect2(point, Vector2.ZERO) if corner == 0 else bounds.expand(point)
+			_check(not rect.intersects(bounds.grow(1), true), "action strip clears public tile %d at %s (%s vs %s)" % [id, resolution, rect, bounds])
+		_check(public_tiles == 4, "one exposed chicken and all three meld tiles render")
+	room.seats[0].auto_play = true
+	app._view_changed(projection)
+	_check(app._auto_play_active() and app._choices().actions.has("pass") and not app._buttons.is_visible_in_tree(),
+		"AI delegation hides the action strip with response choices still pending")
+	room.seats[0].auto_play = false
+	app._view_changed(projection)
+	_check(app._buttons.is_visible_in_tree() and app._buttons.get_child(-1).is_visible_in_tree(),
+		"cancelling delegation restores the pending response buttons")
+	_check(await AudioRetirement.release_app(app, self), "action clearance app audio retires")
+	viewport.free()
+	DirAccess.remove_absolute(path)
 
 func _test_hud_sizes(app) -> void:
 	var hud: Dictionary = app._table.custom_profile.data.hud
