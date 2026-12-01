@@ -1,5 +1,7 @@
 extends Control
 
+const OnlineSessionFlow := preload("res://src/app/OnlineSessionFlow.gd")
+const TableSettlementFlow := preload("res://src/app/TableSettlementFlow.gd")
 const MainLobbyBuilder := preload("res://src/app/MainLobbyBuilder.gd")
 const StartupLoading := preload("res://src/app/StartupLoading.gd")
 const LeaveConfirmOverlay := preload("res://src/app/LeaveConfirmOverlay.gd")
@@ -46,7 +48,7 @@ const SoundStage := preload("res://src/audio/SoundStage.gd")
 const TeachingController := preload("res://src/ai/TeachingController.gd")
 const WINDS := ["东", "南", "西", "北"]
 const MODE_NAMES := {"solo": "单机", "online": "在线"}
-const RECOVERY_RETRY_SECONDS := [1.0, 3.0]
+const RECOVERY_RETRY_SECONDS := OnlineSessionFlow.RECOVERY_RETRY_SECONDS
 const ACTION_NAMES := {
 	"discard": "出牌", "ready": "报听", "concealed_kong": "暗杠", "add_kong": "加杠",
 	"self_win": "自摸", "win": "胡", "pong": "碰", "kong": "杠", "pass": "过",
@@ -261,10 +263,7 @@ func _ready() -> void:
 	_win_feedback = WinFeedback.new()
 	_safe.add_child(_win_feedback)
 	_win_feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_flip_reveal = FlipChickenReveal.new()
-	_safe.add_child(_flip_reveal)
-	_flip_reveal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_flip_reveal.finished.connect(_flip_reveal_finished)
+	TableSettlementFlow.setup_flip_reveal(self)
 	_fx_stage = ActionEffectsStage.new()
 	_safe.add_child(_fx_stage)
 	_fx_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -999,161 +998,55 @@ func _valid_room_number(number: String) -> bool:
 
 
 func _configure_directory() -> bool:
-	_clear_room_inspector()
-	var address := _directory_url.text.strip_edges()
-	if address.is_empty():
-		_set_status("请填写在线房间服务地址。")
-		return false
-	if not is_instance_valid(_directory) or not _directory.configure(address):
-		_set_status("在线服务地址无效或暂不可用。")
-		return false
-	if address != _settings.profile().directory_url:
-		if not _settings.update({"directory_url": address}):
-			_set_status("服务地址未能保存。")
-			return false
-	if is_instance_valid(_voice):
-		_voice.set_directory_url(address)
-	return true
+	return OnlineSessionFlow.configure_directory(self)
 
 
 func _search_online() -> void:
-	if _configure_directory():
-		_set_status("正在读取房间列表…")
-		if _online_rooms.is_empty():
-			_online_count.text = ""
-			_online_results.set_empty_message("正在读取牌桌", "")
-		_directory.list_rooms()
+	OnlineSessionFlow.search_online(self)
 
 
 func _create_online() -> void:
-	if _configure_directory():
-		var profile := _profile()
-		var name := _online_name.text.strip_edges()
-		var number := _room_number.text.strip_edges()
-		if not number.is_empty() and not _valid_room_number(number):
-			_set_status("请填写 4–8 位数字房间号。")
-			return
-		_set_status("正在创建房间…")
-		var settings := _room_clocks()
-		settings.difficulty = profile.difficulty
-		_directory.create_room(name if not name.is_empty() else profile.nickname + "麻将局", settings, number)
+	OnlineSessionFlow.create_online(self)
 
 
 func _open_join_dialog() -> void:
-	if not is_instance_valid(_join_dialog):
-		_join_dialog = MainLobbyBuilder.JoinDialog.new()
-		_join_dialog.theme = MainLobbyBuilder.menu_theme()
-		_join_dialog.background = _frame
-		_join_dialog.valid_number = _valid_room_number
-		_join_dialog.submitted.connect(_find_online)
-		_safe.add_child(_join_dialog)
-	_join_dialog.open(_room_number.text.strip_edges())
+	OnlineSessionFlow.open_join_dialog(self)
 
 
 func _find_online(number: String) -> void:
-	if not _configure_directory():
-		return
-	if not _valid_room_number(number):
-		_set_status("请填写 4–8 位数字房间号。")
-		return
-	_set_status("正在查找房间…")
-	_directory.find_room(number)
+	OnlineSessionFlow.find_online(self, number)
 
 
 func _refresh_online(rooms: Array) -> void:
-	if _screen not in ["home", "connect"] or _mode != "online" or not is_instance_valid(_online_results):
-		return
-	_online_rooms = rooms.duplicate(true)
-	_online_count.text = "当前开放 %d 桌" % rooms.size()
-	_draw_online_rooms()
-	_set_status("")
+	OnlineSessionFlow.refresh_online(self, rooms)
 
 
 func _draw_online_rooms() -> void:
-	if not is_instance_valid(_online_results): return
-	var filter := _online_filter.text.strip_edges()
-	_online_results.set_rooms(_online_rooms.filter(func(room):return filter.is_empty() or room.number.contains(filter) or room.name.containsn(filter)))
-	if not filter.is_empty() and not _online_rooms.is_empty():
-		_online_results.set_empty_message("没有匹配的牌桌", "请修改房间号或名称筛选")
-	else:
-		_online_results.set_empty_message("暂无开放牌桌", "可以创建房间，或稍后刷新")
-	if _page_key=="online":_register_page(_frame,"online")
+	OnlineSessionFlow.draw_online_rooms(self)
 
 
 func _join_online(room: Dictionary) -> void:
-	if _screen not in ["home", "connect"] or _mode != "online" or not _require_service(): return
-	if room.has("owner_token"):
-		_entry_origin = {}
-		var own := room.duplicate(true)
-		own.requested_seat = 1
-		_join_endpoint(own)
-	else: _inspect_endpoint(room)
+	OnlineSessionFlow.join_online(self, room)
 
 
 func _select_room_seat(room: Dictionary, seat: int) -> void:
-	if not _require_service(): return
-	_clear_room_inspector()
-	var selection := room.duplicate(true)
-	var browser: RoomBrowser = _online_results
-	_entry_origin = browser.transition_origin(str(room.number)) if is_instance_valid(browser) else {}
-	selection.requested_seat = seat
-	_join_endpoint(selection)
+	OnlineSessionFlow.select_room_seat(self, room, seat)
 
 func _inspect_endpoint(room: Dictionary) -> void:
-	if not room.get("host") is String or not room.get("port") is float and not room.get("port") is int: return
-	_clear_room_inspector()
-	_room_inspector = GameClient.new()
-	add_child(_room_inspector)
-	_room_inspector.status_changed.connect(_set_status)
-	_room_inspector.room_inspected.connect(_show_inspected_room)
-	_room_inspector.inspect_room(room.host,int(room.port))
+	OnlineSessionFlow.inspect_endpoint(self, room)
 
 func _clear_room_inspector() -> void:
-	if is_instance_valid(_room_inspector):
-		_room_inspector._reset()
-		_room_inspector.queue_free()
-		_room_inspector = null
+	OnlineSessionFlow.clear_room_inspector(self)
 
 func _show_inspected_room(room: Dictionary) -> void:
-	if _screen not in ["home", "connect"]: return
-	room.room_instance_id = room.get("instance", "")
-	if _mode == "online":
-		var rooms := _online_rooms.duplicate()
-		var index := rooms.find_custom(func(row): return row.number == room.number)
-		if index >= 0:
-			rooms[index] = room
-		else:
-			rooms.append(room)
-		_online_filter.text = ""
-		_refresh_online(rooms)
-		_online_results.reveal_room(room.number)
-	_set_status("请选择空座；暂离玩家的座位不能加入。")
+	OnlineSessionFlow.show_inspected_room(self, room)
 
 func _join_endpoint(room: Dictionary) -> void:
-	var profile := _profile()
-	profile.room_number = room.number
-	if room.has("requested_seat"): profile.requested_seat = room.requested_seat
-	if room.has("owner_token"): profile.owner_token = room.owner_token
-	var ticket := _settings.remembered_room()
-	if ticket.get("mode") != _mode or ticket.get("room_number") != room.number:
-		ticket = {}
-	elif room.has("room_instance_id") and room.room_instance_id != ticket.room_instance_id:
-		ticket = {}
-	elif not room.has("room_instance_id") and (ticket.address != room.host or ticket.port != int(room.port)):
-		ticket = {}
-	_restoring = not ticket.is_empty()
-	if not _client.connect_room(room.host, int(room.port), profile, ticket):
-		_restoring = false
-		_set_status("未能连接到该房间。")
+	OnlineSessionFlow.join_endpoint(self, room)
 
 
 func _directory_failed(message: String) -> void:
-	if _screen in ["connect","home"] and _mode == "online":
-		if is_instance_valid(_online_results) and _status_text == "正在读取房间列表…":
-			_online_count.text = "" if _online_rooms.is_empty() else "上次刷新 %d 桌" % _online_rooms.size()
-			if _online_rooms.is_empty():
-				_online_results.set_empty_message("未能读取牌桌", "请检查网络后刷新")
-		_set_status(message)
+	OnlineSessionFlow.directory_failed(self, message)
 
 
 func _profile() -> Dictionary:
@@ -1453,10 +1346,7 @@ func _open_seat_picker() -> void:
 	_show("room")
 
 func _return_to_settlement() -> void:
-	var room: Dictionary = _view.get("room", {})
-	if room.is_empty() or room.get("rolling", false) or int(room.phase) == Room.Phase.IN_ROUND or _view.get("settlement", {}).is_empty():
-		return
-	_show("settlement")
+	TableSettlementFlow.return_to_settlement(self)
 
 
 func _toggle_ready() -> void:
@@ -1543,14 +1433,7 @@ func _view_changed(view: Dictionary) -> void:
 		if won_now:
 			var finish_key := str(view.room.room_instance_id) + "/" + str(view.room.round_number)
 			var round_result: Dictionary = round_view.get("result", {})
-			if not _view.get("settlement", {}).is_empty() and is_instance_valid(_flip_reveal) and _flip_reveal.present(finish_key, round_result, _view.room.seats):
-				_pending_settlement_key = finish_key
-				_cancel_table_input()
-				if is_instance_valid(_hud):
-					_hud.hide()
-				if is_instance_valid(_ting_overlay):
-					_ting_overlay.clear_all()
-				_sync_foreground_controls()
+			_start_flip_reveal(finish_key, round_result)
 			_show_win_feedback.call_deferred(round_result, finish_key)
 	_update_screen()
 	if _sort_wait_ack and not _choices().get("actions",[]).has("self_win"):
@@ -1609,37 +1492,7 @@ func _transition_finished(entering: bool) -> void:
 
 
 func _update_screen() -> void:
-	if _screen == "settings":
-		return
-	var room: Dictionary = _view.room
-	var result: Dictionary = _view.get("settlement", {})
-	if room.get("rolling", false) or int(room.phase) == Room.Phase.IN_ROUND:
-		_cancel_flip_reveal()
-		if _screen != "play":
-			_show("play")
-		_refresh_hud()
-	elif not result.is_empty():
-		var key := "%s/%d" % [room.room_instance_id, int(result.round_number)]
-		if _pending_settlement_key == key and is_instance_valid(_flip_reveal) and _flip_reveal.is_active_for(key):
-			if _screen != "play":
-				_show("play")
-			if is_instance_valid(_hud):
-				_hud.hide()
-			return
-		_cancel_flip_reveal()
-		if _result_seen != key or _screen in ["home", "connect"]:
-			_result_seen = key
-			_show("settlement")
-		elif _screen == "room":
-			_refresh_room()
-		elif _screen == "settlement":
-			_refresh_settlement_names()
-	elif _screen != "room":
-		_cancel_flip_reveal()
-		_show("room")
-	else:
-		_cancel_flip_reveal()
-		_refresh_room()
+	TableSettlementFlow.update_screen(self)
 
 
 func _render_table(round_view: Dictionary) -> void:
@@ -2294,92 +2147,29 @@ func _play_cue(clip: String, pitch: float = 1.0) -> void:
 	if is_instance_valid(_sound):
 		_sound.play_cue(clip, pitch)
 
+func _start_flip_reveal(key: String, result: Dictionary) -> void:
+	TableSettlementFlow.start_flip_reveal(self, key, result)
+
+
 func _cancel_flip_reveal() -> void:
-	_pending_settlement_key = ""
-	if is_instance_valid(_flip_reveal):
-		_flip_reveal.cancel()
+	TableSettlementFlow.cancel_flip_reveal(self)
 
 
 func _flip_reveal_finished(key: String) -> void:
-	if _pending_settlement_key == key:
-		_pending_settlement_key = ""
-	if not _view.is_empty():
-		_update_screen()
+	TableSettlementFlow.flip_reveal_finished(self, key)
 
 
 func _cancel_chicken_reveal() -> void:
-	if _chicken_reveal_tween != null and _chicken_reveal_tween.is_valid():
-		_chicken_reveal_tween.kill()
-	_chicken_reveal_tween = null
-	if is_instance_valid(_table):
-		_table.clear_chicken_highlights()
+	TableSettlementFlow.cancel_chicken_reveal(self)
 
 func _extract_win_badges(result: Dictionary, settlement: Dictionary) -> PackedStringArray:
-	var tags: PackedStringArray = PackedStringArray()
-	var seen := {}
-	var ledger: Dictionary = settlement.get("ledger", {})
-	var items_all: Array = ledger.get("items", [])
-	for winner in result.get("winners", []):
-		var seat := int(winner)
-		if seat < 0 or seat >= items_all.size():
-			continue
-		for entry in items_all[seat]:
-			var kind: String = str(entry.get("kind", ""))
-			var label: String = str(entry.get("label", ""))
-			if kind in ["pattern", "bonus", "win"] and int(entry.get("amount", 0)) > 0:
-				if label in ["自摸基础分", "平胡"]:
-					continue
-				var short_name := SettlementView.score_name(label)
-				if not short_name.is_empty() and not seen.has(short_name) and tags.size() < 4:
-					seen[short_name] = true
-					tags.append(short_name)
-	return tags
+	return TableSettlementFlow.extract_win_badges(result, settlement)
 
 func _start_chicken_reveal(settlement: Dictionary) -> void:
-	_cancel_chicken_reveal()
-	if settlement.is_empty() or not is_instance_valid(_table) or not is_instance_valid(_fx_stage):
-		return
-	var ledger: Dictionary = settlement.get("ledger", {})
-	var items_all: Array = ledger.get("items", [])
-	var hit_ids: Array[int] = []
-	var seen_ids := {}
-	var counts := {}
-	for seat_items in items_all:
-		for entry in seat_items:
-			var kind: String = str(entry.get("kind", ""))
-			if kind not in ["chicken", "charge", "flip"]:
-				continue
-			var label: String = str(entry.get("label", "鸡牌"))
-			var ids: Array = entry.get("tile_ids", [])
-			for raw_id in ids:
-				var id := int(raw_id)
-				if id >= 0 and not seen_ids.has(id) and _table.tiles.has(id):
-					seen_ids[id] = true
-					hit_ids.append(id)
-					counts[label] = int(counts.get(label, 0)) + 1
-	var flip_idx := int(_round_projection.get("result", {}).get("flip_wall_index", -1))
-	if flip_idx >= 0 and not seen_ids.has(flip_idx) and _table.tiles.has(flip_idx):
-		seen_ids[flip_idx] = true
-		hit_ids.append(flip_idx)
-	if hit_ids.is_empty():
-		return
-	# 结算静默金光标亮翻出鸡牌与所有计分鸡牌，不再播放连续嘀嘀声与数币噪音
-	_table.set_chicken_highlights(hit_ids)
+	TableSettlementFlow.start_chicken_reveal(self, settlement)
 
 func _show_win_feedback(result: Dictionary, key: String) -> void:
-	if _screen not in ["play","settlement"] or _view.get("room",{}).is_empty(): return
-	if key!=str(_view.room.room_instance_id)+"/"+str(_view.room.round_number): return
-	var source:=Vector2.ZERO
-	var id:int=result.get("win_tile_id",-1)
-	if _table.tiles.has(id):
-		var point:=_table.camera.unproject_position(_table.tiles[id].position)*_board.size/Vector2(_board_world.size)
-		source=point+_board.global_position-_safe.global_position
-	var settlement: Dictionary = _view.get("settlement", {})
-	var badges := _extract_win_badges(result, settlement)
-	if _win_feedback.present(key, result, _view.room.seats, source, badges):
-		_table.pulse_table_shake(0.28)
-	_start_chicken_reveal(settlement)
-	_queue_hud_layout()
+	TableSettlementFlow.show_win_feedback(self, result, key)
 
 
 func _own_turn_hand_moving() -> bool:
@@ -2606,36 +2396,19 @@ func _build_settlement() -> void:
 	MainLobbyBuilder.build_settlement(self)
 
 func _toggle_settlement_peek() -> void:
-	if _screen != "settlement" or _frame.get_child_count() != 1 or not is_instance_valid(_peek_return_button):
-		return
-	_settlement_peeking = not _settlement_peeking
-	var panel: SettlementView = _frame.get_child(0)
-	panel.set_peeking(_settlement_peeking)
-	if _settlement_peeking:
-		UI.MotionFX.animate_popup_show(_peek_return_button.get_parent())
-		UI.focus_later(_peek_return_button)
-	else:
-		UI.MotionFX.animate_popup_hide(_peek_return_button.get_parent())
-		UI.focus_later(panel.peek_button)
+	TableSettlementFlow.toggle_settlement_peek(self)
 
 
 func _settlement_viewer() -> int:
-	var historic := int(_view.get("settlement", {}).get("viewer_seat", -1))
-	return historic if historic in range(4) else int(_view.seat)
+	return TableSettlementFlow.settlement_viewer(self)
 
 
 func _refresh_settlement_names() -> void:
-	_settlement_names.show_result(_view.settlement, _settlement_viewer())
-	_refresh_settlement_ready()
-	_fit_safe_area.call_deferred()
+	TableSettlementFlow.refresh_settlement_names(self)
 
 
 func _refresh_settlement_ready() -> void:
-	if _screen != "settlement" or _frame.get_child_count() != 1:
-		return
-	var panel := _frame.get_child(0) as SettlementView
-	if is_instance_valid(panel):
-		panel.update_ready_state(_view.get("room", {}), int(_view.get("seat", -1)), _mode)
+	TableSettlementFlow.refresh_settlement_ready(self)
 
 
 func _record_controls() -> HBoxContainer:
@@ -2667,166 +2440,29 @@ func _record_changed(state: Dictionary) -> void:
 
 
 func _fit_settlement() -> void:
-	if table_play_only:
-		_queue_hud_layout()
-		return
-	if _frame.get_child_count() == 1:
-		var scores: Control = _frame.get_child(0)
-		scores.custom_minimum_size = Vector2(maxf(540, _safe.size.x * 0.59 - 12), maxf(320, _safe.size.y - 20))
-	if not is_instance_valid(_settlement_names) or _screen != "settlement":
-		return
-	var bounds := Rect2()
-	var first := true
-	var extent: float = _table.table_edge() + 0.8
-	for x in [-extent, extent]:
-		for z in [-extent, extent]:
-			var point := _table.camera.unproject_position(Vector3(x, 0, z)) * _board.size / Vector2(_board_world.size)
-			point += _board.global_position - _settlement_names.global_position
-			bounds = Rect2(point, Vector2.ZERO) if first else bounds.expand(point)
-			first = false
-	for tile in _table.tiles.values():
-		for corner in 8:
-			var point:=_table_screen_point(tile.global_transform*tile.get_aabb().get_endpoint(corner))-_settlement_names.global_position
-			bounds=bounds.expand(point)
-	_settlement_names.arrange(bounds)
+	TableSettlementFlow.fit_settlement(self)
 
 func _retire_next_round() -> void:
-	if is_instance_valid(_next_round_button) and _next_round_button.get_parent() == _safe:
-		_safe.remove_child(_next_round_button); _next_round_button.queue_free()
-	_next_round_button = null
-	if is_instance_valid(_peek_return_button):
-		var holder := _peek_return_button.get_parent()
-		holder.hide()
-		holder.queue_free()
-	_peek_return_button = null
-	_settlement_peeking = false
+	TableSettlementFlow.retire_next_round(self)
 
 func _position_next_round() -> void:
-	# 下一局按钮已固定内置于结算面板底部栏，不再随座位徽章飘动
-	return
+	TableSettlementFlow.position_next_round(self)
 
 func _clear_settlement_side_names() -> void:
-	for index in [1,3]:
-		var badge:=_settlement_names.badges[index]
-		var seat:int=badge.context.get("seat",-1)
-		var bounds:=Rect2();var found:=false
-		for node in _table.tiles.values():
-			if node.get_meta("zone","")!="hand" or node.get_meta("seat",-1)!=seat:continue
-			for corner in 8:
-				var point:=_table_screen_point(node.global_transform*node.get_aabb().get_endpoint(corner))
-				bounds=bounds.expand(point) if found else Rect2(point,Vector2.ZERO);found=true
-		var rect:=badge.get_global_rect()
-		if found and rect.intersects(bounds):
-			badge.offset_transform_position.y+=maxf(_safe.global_position.y,bounds.position.y-rect.size.y-6)-rect.position.y
+	TableSettlementFlow.clear_settlement_side_names(self)
 
 func _table_screen_point(point: Vector3) -> Vector2:
 	return _table.camera.unproject_position(point)*_board.size/Vector2(_board_world.size).max(Vector2.ONE)+_board.global_position
 
 func _settlement_geometry() -> Dictionary:
-	var polygon:=PackedVector2Array()
-	for point in _table.play_area_polygon():polygon.append(_table_screen_point(Vector3(point.x,0,point.y)))
-	var walls:=[]
-	for node in _table.tiles.values():
-		if node.get_meta("zone","")!="wall":continue
-		var box:=Rect2()
-		for index in 8:
-			var point:=_table_screen_point(node.global_transform*node.get_aabb().get_endpoint(index))
-			box=Rect2(point,Vector2.ZERO) if index==0 else box.expand(point)
-		walls.append(box.grow(4))
-	return {"polygon":polygon,"obstacles":walls}
+	return TableSettlementFlow.settlement_geometry(self)
 
 func _constrain_settlement() -> void:
-	if _frame.get_child_count() != 1:
-		return
-	var panel: SettlementView = _frame.get_child(0)
-	var safe_rect := _safe.get_global_rect()
-	if safe_rect.size.x <= 20.0 or safe_rect.size.y <= 20.0:
-		return
-	# 固定居中位置与统一尺寸，彻底消除每局按剩余牌墙乱跳的问题；同时保证四家亮牌和徽章完全可见
-	var min_w: float = panel._body.get_combined_minimum_size().x + panel.get_theme_stylebox("panel").get_minimum_size().x
-	var side_margin := maxf(138.0, safe_rect.size.x * 0.14)
-	var left_limit := safe_rect.position.x + side_margin
-	var right_limit := safe_rect.end.x - side_margin
-	var top_limit := safe_rect.position.y + safe_rect.size.y * 0.22
-	var bottom_limit := safe_rect.position.y + safe_rect.size.y * 0.76
-	var viewer := _settlement_viewer()
-	var opposite := Seats.opposite(viewer)
-	var left_seat := Seats.previous(viewer)
-	var right_seat := Seats.next(viewer)
-	var meld_bottom := INF
-	var meld_left := -INF
-	var meld_right := INF
-	for node in _table.tiles.values():
-		var zone: String = node.get_meta("zone", "")
-		var seat := int(node.get_meta("seat", -1))
-		if zone in ["meld", "chicken"] and seat in [viewer, left_seat, right_seat]:
-			for c in 8:
-				var point := _table_screen_point(node.global_transform * node.get_aabb().get_endpoint(c))
-				if seat == viewer:
-					meld_bottom = minf(meld_bottom, point.y - 6.0)
-				elif seat == left_seat:
-					meld_left = maxf(meld_left, point.x + 8.0)
-				else:
-					meld_right = minf(meld_right, point.x - 8.0)
-		if zone != "hand":
-			continue
-		if seat == opposite:
-			for c in 8:
-				top_limit = maxf(top_limit, _table_screen_point(node.global_transform * node.get_aabb().get_endpoint(c)).y + 6.0)
-		elif seat == viewer:
-			for c in 8:
-				bottom_limit = minf(bottom_limit, _table_screen_point(node.global_transform * node.get_aabb().get_endpoint(c)).y - 6.0)
-		elif seat == left_seat:
-			for c in 8:
-				left_limit = maxf(left_limit, _table_screen_point(node.global_transform * node.get_aabb().get_endpoint(c)).x + 8.0)
-		elif seat == right_seat:
-			for c in 8:
-				right_limit = minf(right_limit, _table_screen_point(node.global_transform * node.get_aabb().get_endpoint(c)).x - 8.0)
-	var soft_bottom := minf(bottom_limit, meld_bottom)
-	var soft_left := maxf(left_limit, meld_left)
-	var soft_right := minf(right_limit, meld_right)
-	if soft_bottom - top_limit >= 220.0 and soft_right - soft_left >= 380.0:
-		bottom_limit = soft_bottom
-		left_limit = soft_left
-		right_limit = soft_right
-	var available_w := maxf(320.0, right_limit - left_limit)
-	var target_w := clampf(safe_rect.size.x * 0.54, minf(500.0, available_w), minf(720.0, available_w))
-	var width := maxf(min_w, target_w)
-	var max_h := maxf(180.0, minf(safe_rect.size.y * 0.52, bottom_limit - top_limit))
-	var natural_h := panel.height_for_width(width)
-	var factor := minf(1.0, minf(available_w / maxf(1.0, width), max_h / maxf(1.0, natural_h)))
-	panel.custom_minimum_size = Vector2(width, natural_h)
-	panel.size = Vector2(width, natural_h)
-	panel.offset_transform_enabled = true
-	panel.offset_transform_position = Vector2.ZERO
-	panel.offset_transform_scale = Vector2.ONE
-	var final_size := Vector2(width, natural_h) * factor
-	var center_x := clampf(safe_rect.position.x + safe_rect.size.x * 0.5, left_limit + final_size.x * 0.5, right_limit - final_size.x * 0.5)
-	var center_y := clampf((top_limit + bottom_limit) * 0.5, top_limit + final_size.y * 0.5, bottom_limit - final_size.y * 0.5)
-	var center := Vector2(center_x, center_y)
-	# CenterContainer 始终将其唯一子节点对齐到自身几何中心，直接以 _frame 中心为锚点彻底避免首帧左偏
-	var original := _frame.get_global_rect().get_center()
-	panel.offset_transform_pivot_ratio = Vector2(0.5, 0.5)
-	panel.offset_transform_scale = Vector2.ONE * factor
-	panel.offset_transform_position = (center - original) / _frame.get_global_transform_with_canvas().get_scale()
-	_settlement_area = Rect2(center - final_size * 0.5, final_size)
+	TableSettlementFlow.constrain_settlement(self)
 
 
 func _prepare_next_round() -> void:
-	if _view.is_empty():
-		return
-	var mine := int(_view.get("seat", -1))
-	var mine_ready := mine in range(4) and bool(_view.room.seats[mine].get("ready", false))
-	var target_ready := true if _mode == "solo" else (not mine_ready)
-	if _mode == "solo" and is_instance_valid(_next_round_button) and _next_round_button.disabled:
-		return
-	if _client.set_ready(target_ready):
-		if _mode == "solo" and is_instance_valid(_next_round_button):
-			_next_round_button.disabled = true
-			_next_round_button.text = "开局中…"
-		_refresh_settlement_ready()
-	else:
-		_set_status("暂时无法准备下一局。")
+	TableSettlementFlow.prepare_next_round(self)
 
 
 func _back_home(destination: String = "home") -> void:
@@ -2865,165 +2501,40 @@ func _back_home(destination: String = "home") -> void:
 
 
 func _restore_recent_room() -> void:
-	if _screen not in ["home","connect"] or not _view.is_empty() or _restoring or not _recovery_ticket.is_empty():
-		return
-	var ticket := _settings.remembered_room()
-	if ticket.is_empty() or not _require_service():
-		return
-	_mode = "online"
-	_recovery_ticket = ticket
-	_recovery_retries = 0
-	_verify_recent_room()
+	OnlineSessionFlow.restore_recent_room(self)
 
 
 func _verify_recent_room() -> void:
-	if _recovery_ticket.is_empty() or _application_paused or _restoring:
-		return
-	if _screen not in ["home","connect"] and _table_recovery != TableRecovery.RETRYING:
-		return
-	var url: String = _recovery_ticket.get("directory_url", _settings.profile().directory_url)
-	if _directory.configure(url):
-		_directory.verify_room(_recovery_ticket.room_number, _recovery_ticket.room_instance_id)
-	else:
-		_recovery_failed("unavailable")
+	OnlineSessionFlow.verify_recent_room(self)
 
 
 func _recover_online_endpoint(room: Dictionary) -> void:
-	if _recovery_ticket.is_empty() or _application_paused or (_screen not in ["home","connect"] and _table_recovery != TableRecovery.RETRYING):
-		return
-	if not _connect_recovery(_recovery_ticket, room.host, int(room.port)):
-		_recovery_failed("unavailable")
+	OnlineSessionFlow.recover_online_endpoint(self, room)
 
 
 func _connect_recovery(ticket: Dictionary, address: String, port: int) -> bool:
-	var profile := _profile()
-	profile.room_number = ticket.room_number
-	_restoring = _client.connect_room(address, port, profile, ticket)
-	if _restoring and _table_recovery == TableRecovery.RETRYING:
-		# A connected socket can still be waiting for its private state and receipt.
-		_recovery_timer.start(GameClient.CONNECT_TIMEOUT_MS / 1000.0)
-	return _restoring
+	return OnlineSessionFlow.connect_recovery(self, ticket, address, port)
 
 
 func _recovery_timeout() -> void:
-	if _table_recovery == TableRecovery.RETRYING and _restoring:
-		_retry_table()
-	else:
-		_verify_recent_room()
+	OnlineSessionFlow.recovery_timeout(self)
 
 
 func _recovery_failed(reason: String) -> void:
-	if _recovery_ticket.is_empty():
-		return
-	if reason == "missing":
-		if _transition.active:
-			_transition.cancel()
-			_board.modulate.a = 1.0
-			_board_world.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-		_recovery_ticket.clear()
-		_remember_ticket({})
-		_set_status("")
-		if _table_recovery == TableRecovery.RETRYING:
-			_table_recovery = TableRecovery.CLOSED
-			_recovery_timer.stop()
-			_sync_foreground_controls()
-	elif _table_recovery == TableRecovery.RETRYING or _recovery_retries < RECOVERY_RETRY_SECONDS.size():
-		_recovery_timer.start(RECOVERY_RETRY_SECONDS[mini(_recovery_retries, RECOVERY_RETRY_SECONDS.size() - 1)])
-		_recovery_retries += 1
-	else:
-		_recovery_ticket.clear()
-		_set_status("暂时无法核对原房间")
+	OnlineSessionFlow.recovery_failed(self, reason)
 
 
 func _stop_room_recovery(suspend: bool = false) -> void:
-	if _recovery_ticket.is_empty() and (not _restoring or suspend):
-		return
-	_recovery_timer.stop()
-	_directory.cancel()
-	if not suspend:
-		_recovery_ticket.clear()
-	if _restoring:
-		_restoring = false
-		if suspend and _table_recovery == TableRecovery.RETRYING:
-			_client.cancel_recovery_connection()
-		else:
-			_leaving = true
-			_client.leave()
-			_leaving = false
-	_set_status("")
+	OnlineSessionFlow.stop_room_recovery(self, suspend)
 
 
 func _remember_ticket(ticket: Dictionary) -> void:
-	if ticket.get("mode") == "solo":
-		return
-	if ticket.get("mode") == "online":
-		var url: String = _recovery_ticket.get("directory_url", _settings.profile().directory_url)
-		if not url.is_empty():
-			ticket = ticket.duplicate()
-			ticket.directory_url = url
-			_voice.set_directory_url(url)
-	_live_ticket = ticket.duplicate(true)
-	if not _settings.remember_room(ticket):
-		_set_status("本机未能保存恢复资料。")
+	OnlineSessionFlow.remember_ticket(self, ticket)
 
 
 func _retry_table() -> void:
-	if _table_recovery != TableRecovery.RETRYING or _application_paused:
-		return
-	_stop_room_recovery(true)
-	_verify_recent_room()
+	OnlineSessionFlow.retry_table(self)
 
 
 func _session_ended(reason: String) -> void:
-	if _leaving:
-		return
-	var restoring := _restoring
-	_restoring = false
-	if _table_recovery == TableRecovery.RETRYING:
-		_recovery_failed("missing" if reason == "room_expired" else "unavailable")
-		return
-	if _table_recovery == TableRecovery.CLOSED:
-		return
-	var room: Dictionary = _view.get("room", {})
-	var playing: bool = room.get("rolling", false) or room.get("phase") == Room.Phase.IN_ROUND or _transition.active
-	var same_room: bool = not _live_ticket.is_empty() and _live_ticket.room_instance_id == room.get("room_instance_id")
-	if playing and same_room and _mode == "online" and reason in ["disconnected", "room_expired"]:
-		_table_recovery = TableRecovery.RETRYING
-		_recovery_ticket = _live_ticket.duplicate(true)
-		_restoring = false
-		_recovery_retries = 0
-		_dismiss_leave()
-		_cancel_table_input()
-		if _screen != "play": _show("play")
-		_table_message.text = ""
-		_sync_foreground_controls()
-		if reason == "room_expired":
-			_recovery_failed("missing")
-		elif not _application_paused:
-			_verify_recent_room.call_deferred()
-		return
-	if reason == "room_expired":
-		var remembered := _settings.remembered_room()
-		if restoring or (not _view.is_empty() and _view.room.room_instance_id == remembered.get("room_instance_id")):
-			_remember_ticket({})
-		_recovery_ticket.clear()
-		if restoring:
-			_set_status("")
-	elif not _recovery_ticket.is_empty():
-		if reason in ["disconnected", "connection_failed"]:
-			_recovery_failed("unavailable")
-		else:
-			_recovery_ticket.clear()
-		return
-	if _screen not in ["home", "connect"]:
-		_cancel_flip_reveal()
-		_table.apply_view({})
-		_view.clear()
-		_round_projection.clear()
-		_published_display = []
-		_drag_position = []
-		_action_key = {"reset": true}
-		_clear_tile_action()
-		_show("home")
-	if reason == "disconnected" and not restoring:
-		_restore_recent_room.call_deferred()
+	OnlineSessionFlow.session_ended(self, reason)

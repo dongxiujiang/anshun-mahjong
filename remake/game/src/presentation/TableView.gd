@@ -9,9 +9,11 @@ const Catalog = preload("res://src/domain/TileCatalog.gd")
 const Wall = preload("res://src/domain/Wall.gd")
 const Seats = preload("res://src/domain/Seats.gd")
 const TileArt = preload("res://src/presentation/TileArt.gd")
-const TableTheme = preload("res://src/presentation/TableTheme.gd")
+const MaterialPalette = preload("res://src/presentation/TableMaterialPalette.gd")
+const TilePool = preload("res://src/presentation/TableTilePool.gd")
+const TableTheme = MaterialPalette.TableTheme
 const DiceRoll = preload("res://src/runtime/DiceRoll.gd")
-const FELT_SHADER = preload("res://src/presentation/TableFelt.gdshader")
+const FELT_SHADER = MaterialPalette.FELT_SHADER
 const TILE_BOUNDS := Geometry.BOUNDS
 const DIE_BOUNDS := AABB(-Vector3.ONE * DiceRoll.SIDE * 0.5, Vector3.ONE * DiceRoll.SIDE)
 const Pace = preload("res://src/presentation/GamePace.gd")
@@ -156,29 +158,7 @@ func _sync_process_state() -> void:
 	set_process(is_visible_in_tree() and (marker_anim or _shake_amount > 0.001 or _drag_follow_smoothing > 0.0))
 
 func _build_table() -> void:
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("#0e211d")
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#fff6e4")
-	environment.ambient_light_energy = 0.56
-	camera.environment = environment
-	_felt_material = ShaderMaterial.new()
-	_felt_material.shader = FELT_SHADER
-	_felt_material.set_shader_parameter("half_side", table_edge())
-	_box("PlayingSurface", Vector3(0, -0.14, 0), Vector3(table_edge() * 2, 0.28, table_edge() * 2), _felt_material)
-	_wood_material = StandardMaterial3D.new()
-	_wood_material.albedo_color = Color("#4d2f1c")
-	_wood_material.roughness = 0.44
-	_wood_material.metallic = 0.04
-	_trim_material = StandardMaterial3D.new()
-	_trim_material.albedo_color = Color("#b48f52")
-	_trim_material.roughness = 0.32
-	_trim_material.metallic = 0.65
-	_corner_material = StandardMaterial3D.new()
-	_corner_material.albedo_color = Color("#d1af68")
-	_corner_material.roughness = 0.28
-	_corner_material.metallic = 0.78
+	MaterialPalette.build_surface(self)
 	var edge := table_edge()
 	for seat in 4:
 		var facing := Layout.facing(seat)
@@ -194,22 +174,7 @@ func _build_table() -> void:
 		var cap_b := _box("CornerB" + str(seat), facing * Vector3(edge - 0.36, 0.058, edge + 0.28), Vector3(1.32, 0.022, 0.54), _corner_material)
 		cap_b.basis = facing
 		cap_b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-61, -30, 0)
-	key.light_energy = 0.52
-	key.shadow_opacity = 0.36
-	key.shadow_blur = 1.35
-	key.shadow_enabled = true
-	key.directional_shadow_max_distance = 42.0
-	add_child(key)
-	_key_light = key
-	_rim_light = DirectionalLight3D.new()
-	_rim_light.rotation_degrees = Vector3(-38, 135, 0)
-	_rim_light.light_color = Color("#fff0d4")
-	_rim_light.light_energy = 0.08
-	_rim_light.shadow_enabled = false
-	_rim_light.visible = MotionConfig.is_detail(quality)
-	add_child(_rim_light)
+	MaterialPalette.build_lights(self)
 	apply_quality(quality)
 	apply_theme(_table_theme_id, _tile_back_id)
 	var pointer_mesh := CylinderMesh.new()
@@ -256,31 +221,7 @@ func _build_table() -> void:
 	_ensure_ripple_pool()
 
 func apply_theme(table_theme_id: String, tile_back_id: String = "") -> void:
-	_table_theme_id = table_theme_id if TableTheme.TABLE_THEMES.has(table_theme_id) else "jade_classic"
-	if not tile_back_id.is_empty():
-		_tile_back_id = tile_back_id if TableTheme.TILE_BACKS.has(tile_back_id) else "jade"
-	TileArt.apply_back_theme(_tile_back_id)
-	var spec: Dictionary = TableTheme.table_data(_table_theme_id)
-	if camera.environment:
-		camera.environment.background_color = spec.bg
-		camera.environment.ambient_light_color = spec.ambient
-		camera.environment.ambient_light_energy = spec.ambient_energy
-	if is_instance_valid(_key_light):
-		_key_light.light_color = spec.key_color
-		_key_light.light_energy = spec.key_energy
-	if _felt_material != null:
-		_felt_material.set_shader_parameter("felt_center", spec.felt_center)
-		_felt_material.set_shader_parameter("felt_edge", spec.felt_edge)
-		_felt_material.set_shader_parameter("trim_gold", spec.trim_gold)
-		_felt_material.set_shader_parameter("half_side", table_edge())
-	if _wood_material != null:
-		_wood_material.albedo_color = spec.wood
-		_wood_material.roughness = spec.wood_roughness
-	if _trim_material != null:
-		_trim_material.albedo_color = spec.inlay
-	if _corner_material != null:
-		_corner_material.albedo_color = spec.corner_metal
-	apply_quality(quality)
+	MaterialPalette.apply_theme(self, table_theme_id, tile_back_id)
 
 func pulse_table_shake(intensity: float = 0.14) -> void:
 	var fx := MotionConfig.section("fx", quality)
@@ -454,13 +395,7 @@ func prewarm_visuals() -> void:
 	TileArt.mesh("")
 
 func prewarm_tiles(amount: int = 108) -> void:
-	for i in mini(amount, Wall.COUNT - tiles.size() - _tile_pool.size()):
-		var node := MeshInstance3D.new()
-		node.mesh = TileArt.mesh("")
-		node.material_override = TileArt.material(false)
-		node.hide()
-		add_child(node)
-		_tile_pool.append(node)
+	TilePool.prewarm_tiles(self, _tile_pool, tiles.size(), amount)
 
 func show_startup_samples() -> void:
 	show_full_wall(1)
@@ -506,46 +441,7 @@ func apply_quality(value: String) -> void:
 				slot.tween = null
 			slot.mesh.hide()
 	_sync_process_state()
-	var detailed := MotionConfig.is_detail(quality)
-	var soft_light := quality in ["soft_smooth", "soft_detail"]
-	var spec: Dictionary = TableTheme.table_data(_table_theme_id)
-	if is_instance_valid(_key_light):
-		_key_light.shadow_enabled = detailed
-		_key_light.shadow_opacity = 0.36
-		_key_light.shadow_blur = 1.35
-		_key_light.directional_shadow_max_distance = 42.0
-		_key_light.light_energy = spec.key_energy * (0.84 if detailed else 1.0)
-		if soft_light:
-			_key_light.light_energy *= 0.72
-			_key_light.shadow_opacity = 0.24
-	if is_instance_valid(_rim_light):
-		_rim_light.visible = detailed
-		_rim_light.light_energy = 0.08 if detailed else 0.0
-	if _felt_material != null:
-		_felt_material.set_shader_parameter("detail_mode", 1.0 if detailed else 0.0)
-	if _wood_material != null:
-		_wood_material.clearcoat_enabled = detailed
-		_wood_material.clearcoat = 0.42 if detailed else 0.0
-		_wood_material.roughness = 0.28 if detailed else spec.wood_roughness
-		if soft_light:
-			_wood_material.clearcoat = 0.18 if detailed else 0.0
-			_wood_material.roughness = 0.48 if detailed else 0.60
-	if _trim_material != null:
-		_trim_material.roughness = 0.18 if detailed else 0.32
-		if soft_light:
-			_trim_material.roughness = 0.38 if detailed else 0.52
-	if _corner_material != null:
-		_corner_material.roughness = 0.14 if detailed else 0.28
-	TileArt.apply_quality(MotionConfig.normalize_quality(quality))
-	if camera.environment:
-		camera.environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG if detailed else Environment.REFLECTION_SOURCE_DISABLED
-		camera.environment.tonemap_mode = Environment.TONE_MAPPER_ACES if detailed else Environment.TONE_MAPPER_LINEAR
-		# Keep detail exposure calm and eye-friendly (no glaring white tile faces under ACES).
-		camera.environment.tonemap_white = 2.4 if detailed else 1.0
-		camera.environment.tonemap_exposure = 0.63 if detailed else 1.0
-		camera.environment.ambient_light_energy = spec.ambient_energy * (0.82 if detailed else 1.0)
-		if soft_light:
-			camera.environment.ambient_light_energy *= 1.12
+	MaterialPalette.apply_quality(self)
 
 func _frame_camera() -> void:
 	if not frame_camera_enabled or not camera.is_inside_tree():
@@ -1364,19 +1260,9 @@ func _place(key, value: String, target: Transform3D, zone: String, animate: bool
 		node = _reuse_source(source, key)
 	var fresh := node == null
 	if fresh:
-		if _tile_pool.is_empty():
-			node = MeshInstance3D.new()
-			add_child(node)
-		else:
-			node = _tile_pool.pop_back()
-			node.show()
+		node = TilePool.acquire(self, _tile_pool)
 		tiles[key] = node
-	if node.get_meta("value", "unset") != value:
-		node.mesh = TileArt.mesh(value)
-		node.material_override = _material(value)
-		node.set_meta("value", value)
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if zone in ["wall", "discard"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	node.set_meta("zone", zone)
+	TilePool.update_node(self, node, value, zone)
 	if _deal_start.has(key) or (_opening and _opening.keys.has(key)):
 		_destinations[key] = target
 		return
@@ -1475,9 +1361,7 @@ func _remove(key) -> void:
 		_motions[key].kill()
 		_motions.erase(key)
 	var node: MeshInstance3D = tiles[key]
-	node.hide()
-	for field in node.get_meta_list(): node.remove_meta(field)
-	_tile_pool.append(node)
+	TilePool.recycle(node, _tile_pool)
 	tiles.erase(key)
 	_destinations.erase(key)
 
