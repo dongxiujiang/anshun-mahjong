@@ -156,6 +156,10 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 				"wins": win_flags,
 				"dealt_in": dealt_in_flags,
 			}
+			if deal_spec.has("pair_id"):
+				out["pair_id"] = deal_spec["pair_id"]
+			if deal_spec.has("pair_arm"):
+				out["pair_arm"] = deal_spec["pair_arm"]
 			if collect:
 				out["samples"] = samples_by_seat
 			return out
@@ -223,10 +227,24 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 						var v_pred := 0.0
 						if not eval_res.is_empty():
 							v_pred = float(eval_res.get("v_points", 0.0)) / MasterPolicy.NET_SCALE_POINTS
-							for item in eval_res.get("ranked", []):
-								if int(item.candidate_index) == chosen_idx:
-									old_logp = log(maxf(1e-8, float(item.prob)))
-									break
+							var ranked_items: Array = eval_res.get("ranked", [])
+							if explore and explore_roles.has(role) and absf(temperature - 1.0) > 1e-4 and not ranked_items.is_empty():
+								var eff_temp := maxf(0.05, temperature)
+								var max_l := float(ranked_items[0].logit)
+								var total_w := 0.0
+								var chosen_w := 0.0
+								for item in ranked_items:
+									var w := exp(clampf((float(item.logit) - max_l) / eff_temp, -40.0, 0.0))
+									total_w += w
+									if int(item.candidate_index) == chosen_idx:
+										chosen_w = w
+								if total_w > 0.0:
+									old_logp = log(maxf(1e-8, chosen_w / total_w))
+							else:
+								for item in ranked_items:
+									if int(item.candidate_index) == chosen_idx:
+										old_logp = log(maxf(1e-8, float(item.prob)))
+										break
 						samples_by_seat[seat].append({
 							"s": Marshalls.raw_to_base64(state_vec.to_byte_array()),
 							"c": Marshalls.raw_to_base64(flat.to_byte_array()),
