@@ -4,9 +4,9 @@ extends "res://src/ai/AiStylePolicy.gd"
 const MASTER_POLICY := preload("res://src/ai/MasterPolicy.gd")
 const NOVICE_POLICY := preload("res://src/ai/NovicePolicy.gd")
 
-const STYLE_KEYS := ["low", "medium", "speed", "defense", "aggressive", "high"]
-const DIFFICULTIES := ["low", "medium", "high", "speed", "defense", "aggressive", "mixed"]
-const OPTION_ORDER := ["low", "medium", "speed", "defense", "aggressive", "high", "mixed"]
+const STYLE_KEYS := ["low", "medium", "speed", "defense", "aggressive", "high", "pro"]
+const DIFFICULTIES := ["low", "medium", "speed", "defense", "aggressive", "high", "pro", "mixed"]
+const OPTION_ORDER := ["low", "medium", "speed", "defense", "aggressive", "high", "pro", "mixed"]
 const DISPLAY_NAMES := {
 	"low": "闲茶客",
 	"medium": "老牌友",
@@ -14,6 +14,7 @@ const DISPLAY_NAMES := {
 	"defense": "铁壁",
 	"aggressive": "豪客",
 	"high": "大师",
+	"pro": "职业",
 	"mixed": "百变桌",
 }
 const OPTION_LABELS := {
@@ -23,13 +24,18 @@ const OPTION_LABELS := {
 	"defense": "铁壁（稳守避炮）",
 	"aggressive": "豪客（搏大重攻）",
 	"high": "大师（自学习AI）",
+	"pro": "职业（职业级AI）",
 	"mixed": "百变牌桌（随机性格）",
 }
 const MASTER_MODEL_PATH := "res://assets/ai/master_policy_v1.bin"
+const PRO_MODEL_PATH := "res://assets/ai/pro_policy_v2.bin"
 
 static var _master_policy: MASTER_POLICY = null
 static var _master_checked := false
 static var _master_mutex := Mutex.new()
+static var _pro_policy: MASTER_POLICY = null
+static var _pro_checked := false
+static var _pro_mutex := Mutex.new()
 
 
 ## 返回人格/难度的中文展示名。
@@ -86,6 +92,38 @@ static func set_master_policy_for_test(policy: MASTER_POLICY) -> void:
 	_master_mutex.unlock()
 
 
+static func pro_policy() -> MASTER_POLICY:
+	_pro_mutex.lock()
+	if not _pro_checked:
+		_pro_checked = true
+		if FileAccess.file_exists(PRO_MODEL_PATH):
+			var candidate := MASTER_POLICY.new()
+			if candidate.load_binary(PRO_MODEL_PATH):
+				_pro_policy = candidate
+	var result := _pro_policy
+	_pro_mutex.unlock()
+	return result
+
+
+static func has_pro_policy() -> bool:
+	var pol := pro_policy()
+	return pol != null and pol.loaded
+
+
+static func set_pro_policy_for_test(policy: MASTER_POLICY) -> void:
+	_pro_mutex.lock()
+	_pro_policy = policy
+	_pro_checked = true
+	_pro_mutex.unlock()
+
+
+static func reset_pro_policy_cache() -> void:
+	_pro_mutex.lock()
+	_pro_policy = null
+	_pro_checked = false
+	_pro_mutex.unlock()
+
+
 static func reset_master_policy_cache() -> void:
 	_master_mutex.lock()
 	_master_policy = null
@@ -110,8 +148,10 @@ static func decide(view: Dictionary, difficulty: String) -> Dictionary:
 		selected = {"action": "win", "tile_id": legal.tile_id}
 	elif actions == ["pass"]:
 		selected = {"action": "pass", "tile_id": legal.get("tile_id", -1)}
-	elif effective == "high":
-		var master := master_policy()
+	elif effective in ["high", "pro"]:
+		var master := pro_policy() if effective == "pro" else master_policy()
+		if (master == null or not master.loaded) and effective == "pro":
+			master = master_policy()
 		if master != null and master.loaded:
 			var picked := master.decide(view, false)
 			if not picked.is_empty():

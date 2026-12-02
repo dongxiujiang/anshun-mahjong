@@ -1773,10 +1773,11 @@ func _request_teaching() -> void:
 		_teaching_status.text = "等待你的操作"
 		return
 	var coach_view := _view
-	if AiPlayer.has_master_policy() and str(_view.get("room", {}).get("difficulty", "")) != "high":
+	var coach_level := "pro" if AiPlayer.has_pro_policy() else "high" if AiPlayer.has_master_policy() else ""
+	if not coach_level.is_empty() and str(_view.get("room", {}).get("difficulty", "")) != coach_level:
 		coach_view = _view.duplicate(false)
 		var room_copy: Dictionary = _view.room.duplicate(false)
-		room_copy["difficulty"] = "high"
+		room_copy["difficulty"] = coach_level
 		coach_view["room"] = room_copy
 	if _teaching.recommend(coach_view):
 		if _teaching_status.text.is_empty() or _teaching_status.text == "等待你的操作":
@@ -1799,8 +1800,9 @@ func _receive_teaching(result: Dictionary) -> void:
 		var rec_id := int(result.get("tile_id", -1))
 		_table.set_hint_tile(rec_id if str(result.get("action", "")) in ["discard", "ready", "concealed_kong", "add_kong"] else -1)
 	if is_instance_valid(_ting_overlay) and not display_text.is_empty():
-		var prefix := "大师参谋：" if str(result.get("coach_mode", "")) == "master" else "参谋建议："
-		_ting_overlay.show_toast(prefix + display_text, 2.8 if str(result.get("coach_mode", "")) == "master" else 2.2)
+		var coach_mode := str(result.get("coach_mode", ""))
+		var prefix := "职业参谋：" if coach_mode == "pro" else "大师参谋：" if coach_mode == "master" else "参谋建议："
+		_ting_overlay.show_toast(prefix + display_text, 2.8 if coach_mode in ["pro", "master"] else 2.2)
 
 func _refresh_smart_assist() -> void:
 	var enabled: bool = bool(_settings.profile().get("smart_hints", true)) and _screen == "play" and not _round_projection.is_empty() and not _view.is_empty()
@@ -2256,7 +2258,7 @@ func _submit_action(action: String, tile_id: int, confirmed_swipe: bool = false)
 		return
 	if _own_turn_hand_moving() and not (action == "discard" and confirmed_swipe):
 		return
-	var review_snapshot := _view.duplicate(true) if AiPlayer.has_master_policy() else {}
+	var review_snapshot := _view.duplicate(true) if AiPlayer.has_pro_policy() or AiPlayer.has_master_policy() else {}
 	if not _client.submit(int(choices.prompt_id), action, tile_id):
 		_table_message.text = "该操作暂不可用"
 		return
@@ -2437,7 +2439,7 @@ func _settlement_review_callback() -> Callable:
 	var key := "%s/%d" % [str(_view.room.get("room_instance_id", "")), int(_view.settlement.get("round_number", 0))]
 	if _round_review_cache_key != key:
 		_round_review_cache_key = key
-		_round_review_mistakes = _coach_tracker.analyze_round() if AiPlayer.has_master_policy() else []
+		_round_review_mistakes = _coach_tracker.analyze_round() if AiPlayer.has_pro_policy() or AiPlayer.has_master_policy() else []
 	return _open_round_review if not _round_review_mistakes.is_empty() else Callable()
 
 

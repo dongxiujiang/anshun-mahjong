@@ -70,7 +70,9 @@ func record_submission(full_view: Dictionary, action: String, tile_id: int) -> b
 
 
 func analyze_round(policy_override: MasterPolicy = null, max_mistakes: int = 3, min_delta_q: float = 1.5) -> Array:
-	var pol: MasterPolicy = policy_override if policy_override != null else Ai.master_policy()
+	var pol: MasterPolicy = policy_override if policy_override != null else Ai.pro_policy()
+	if pol == null or not pol.loaded:
+		pol = Ai.master_policy() if policy_override == null else policy_override
 	if pol == null or not pol.loaded or _entries.is_empty():
 		return []
 

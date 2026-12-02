@@ -10,6 +10,7 @@ const Kong := preload("res://src/anshun/scoring/KongRules.gd")
 const Ai := preload("res://src/ai/AiPlayer.gd")
 const Observation := preload("res://src/ai/AiObservation.gd")
 const MasterFeatures := preload("res://src/ai/MasterFeatures.gd")
+const ProFeatures := preload("res://src/ai/ProFeatures.gd")
 const MasterPolicy := preload("res://src/ai/MasterPolicy.gd")
 
 var _policy_cache := {} # key: path -> {"mtime": int, "pol": MasterPolicy}
@@ -86,18 +87,20 @@ func _run_batch(job: Dictionary) -> Dictionary:
 	var collect := bool(job.get("collect_samples", false))
 	var record_roles: Array = job.get("record_roles", [])
 	var explore := bool(job.get("explore", false))
+	var explore_roles: Array = job.get("explore_roles", ["master", "pro"])
 	var temperature := float(job.get("temperature", 1.0))
+	var feature_version := int(job.get("feature_version", 1))
 
 	var games_out := []
 	for d in deals:
-		var res := _play_one(d, loaded_models, collect, record_roles, explore, temperature)
+		var res := _play_one(d, loaded_models, collect, record_roles, explore, explore_roles, temperature, feature_version)
 		if res.is_empty():
 			return {}
 		games_out.append(res)
 	return {"games": games_out}
 
 
-func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, record_roles: Array, explore: bool, temperature: float) -> Dictionary:
+func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, record_roles: Array, explore: bool, explore_roles: Array, temperature: float, feature_version: int) -> Dictionary:
 	var wall_seed := int(deal_spec.get("wall_seed", 1))
 	var dealer := int(deal_spec.get("dealer", 0))
 	var roles: Array = deal_spec.get("roles", ["medium", "medium", "medium", "medium"])
@@ -170,22 +173,26 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 			var view := game.snapshot_for(seat)
 			var role := str(roles[seat])
 			var need_record := collect and (record_roles.is_empty() or record_roles.has(role))
-			var pick := _choose(role, view, game, loaded_models, rngs[seat], explore, temperature)
+			var pick := _choose(role, view, game, loaded_models, rngs[seat], explore, explore_roles, temperature)
 			if pick.is_empty():
 				return {}
 
 			if need_record:
 				var eval_res: Dictionary = pick.get("eval", {})
+				var pol_ver := 0
+				if loaded_models.has(role):
+					pol_ver = int(loaded_models[role].model_version)
 				var state_vec: PackedFloat32Array
 				var cand_list: Array
-				if not eval_res.is_empty() and eval_res.has("candidates"):
+				if not eval_res.is_empty() and eval_res.has("candidates") and (pol_ver == 0 or pol_ver == feature_version):
 					state_vec = eval_res.state
 					cand_list = eval_res.candidates
 				else:
-					var ext := MasterFeatures.extract(view)
+					var ext: Dictionary = ProFeatures.extract(view) if feature_version == 2 else MasterFeatures.extract(view)
 					state_vec = ext.state
 					cand_list = ext.candidates
 
+				var act_dim := ProFeatures.ACTION_DIM if feature_version == 2 else MasterFeatures.ACTION_DIM
 				if cand_list.size() >= 2 and str(pick.action) not in ["win", "self_win"]:
 					var picked_val := ""
 					var pid := int(pick.get("tile_id", -1))
@@ -206,11 +213,11 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 								break
 					if chosen_idx >= 0:
 						var flat := PackedFloat32Array()
-						flat.resize(cand_list.size() * MasterFeatures.ACTION_DIM)
+						flat.resize(cand_list.size() * act_dim)
 						for ci in cand_list.size():
 							var fv: PackedFloat32Array = cand_list[ci].features
-							var base := ci * MasterFeatures.ACTION_DIM
-							for fi in MasterFeatures.ACTION_DIM:
+							var base := ci * act_dim
+							for fi in act_dim:
 								flat[base + fi] = fv[fi]
 						var old_logp := 0.0
 						var v_pred := 0.0
@@ -251,15 +258,13 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 	return {}
 
 
-func _choose(role: String, view: Dictionary, game: Round, loaded_models: Dictionary, rng: RandomNumberGenerator, explore: bool, temperature: float) -> Dictionary:
+func _choose(role: String, view: Dictionary, game: Round, loaded_models: Dictionary, rng: RandomNumberGenerator, explore: bool, explore_roles: Array, temperature: float) -> Dictionary:
 	if loaded_models.has(role):
 		var pol: MasterPolicy = loaded_models[role]
-		return pol.decide(view, explore and role == "master", temperature, rng)
+		return pol.decide(view, explore and explore_roles.has(role), temperature, rng)
 	match role:
-		"low", "medium", "high":
+		"low", "medium", "high", "speed", "defense", "aggressive":
 			return Ai.decide(view, role)
-		"speed", "defense", "aggressive":
-			return _style_decide(view, role)
 		"oracle":
 			return _oracle_decide(view, game)
 		"random":

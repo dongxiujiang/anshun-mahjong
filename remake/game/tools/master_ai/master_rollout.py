@@ -11,12 +11,13 @@ GAME_DIR = Path(__file__).resolve().parents[2]
 
 
 class GodotBatchPool:
-    def __init__(self, godot_exe: Path, work_dir: Path, workers: int = 16) -> None:
+    def __init__(self, godot_exe: Path, work_dir: Path, workers: int = 16, low_priority: bool = False) -> None:
         self.godot_exe = str(godot_exe)
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.temp = TemporaryDirectory(dir=self.work_dir, prefix="workers_")
         self.workers = max(1, workers)
+        self.low_priority = bool(low_priority)
         self.pool = ThreadPoolExecutor(max_workers=self.workers)
         self.local = threading.local()
         self.procs = []
@@ -43,7 +44,8 @@ class GodotBatchPool:
                 str(box),
                 str(os.getpid()),
             ]
-            flags = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == "nt" else 0
+            prio_flag = 0x40 if self.low_priority else subprocess.BELOW_NORMAL_PRIORITY_CLASS
+            flags = (subprocess.CREATE_NO_WINDOW | prio_flag) if os.name == "nt" else 0
             proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
@@ -78,8 +80,10 @@ class GodotBatchPool:
         collect_samples: bool = False,
         record_roles: list[str] | None = None,
         explore: bool = False,
+        explore_roles: list[str] | None = None,
         temperature: float = 1.0,
         chunk_size: int = 12,
+        feature_version: int = 1,
     ) -> list[dict]:
         if not deals:
             return []
@@ -91,7 +95,9 @@ class GodotBatchPool:
                 "collect_samples": collect_samples,
                 "record_roles": record_roles or [],
                 "explore": explore,
+                "explore_roles": explore_roles or ["master", "pro"],
                 "temperature": float(temperature),
+                "feature_version": int(feature_version),
             }
             for ch in chunks
         ]

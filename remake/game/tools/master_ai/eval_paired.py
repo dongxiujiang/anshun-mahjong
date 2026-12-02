@@ -80,6 +80,8 @@ def evaluate_vs_opponents(
     num_walls: int,
     opponents: list[str] | None = None,
     ref_role: str = "medium",
+    extra_models: dict[str, str] | None = None,
+    cand_role: str = "master",
 ) -> dict:
     opp = opponents or MIXED_TRIO
     cand_deals = []
@@ -91,21 +93,19 @@ def evaluate_vs_opponents(
             dealer = rot % 4
             c_roles = [None] * 4
             r_roles = [None] * 4
-            c_roles[rot] = "master"
-            r_roles[rot] = ref_role if ref_role != "medium" else "medium_ref"
+            c_roles[rot] = cand_role
+            r_roles[rot] = ref_role
             for k in range(3):
                 seat = (rot + k + 1) % 4
                 c_roles[seat] = rot_opp[k]
                 r_roles[seat] = rot_opp[k]
-            # Normalize ref_role slot when ref plays against medium etc.
             cand_deals.append({"wall_seed": wall_seed, "dealer": dealer, "roles": c_roles, "rng_seed": wall_seed * 17 + rot})
-            r_roles_clean = [ref_role if x == "medium_ref" else x for x in r_roles]
-            ref_deals.append({"wall_seed": wall_seed, "dealer": dealer, "roles": r_roles_clean, "rng_seed": wall_seed * 17 + rot})
+            ref_deals.append({"wall_seed": wall_seed, "dealer": dealer, "roles": r_roles, "rng_seed": wall_seed * 17 + rot})
 
-    # Notice: for reference deals, if seat rot is ref_role and another seat is also ref_role,
-    # track seat rot specifically by running ref in seat `rot` cleanly!
-    cand_games = pool.run_deals(cand_deals, {"master": str(cand_model)}, collect_samples=False, explore=False, chunk_size=16)
-    ref_games = pool.run_deals(ref_deals, {}, collect_samples=False, explore=False, chunk_size=16)
+    base_models = dict(extra_models or {})
+    cand_models = {**base_models, cand_role: str(cand_model)}
+    cand_games = pool.run_deals(cand_deals, cand_models, collect_samples=False, explore=False, chunk_size=16)
+    ref_games = pool.run_deals(ref_deals, base_models, collect_samples=False, explore=False, chunk_size=16)
 
     wall_nets_c = np.zeros(num_walls, dtype=np.float64)
     wall_nets_r = np.zeros(num_walls, dtype=np.float64)

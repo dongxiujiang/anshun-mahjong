@@ -219,7 +219,7 @@ try {
         Assert-ReleaseEngine $zip (Join-Path $GameDir "android\build\libs\release\godot-lib.template_release.aar")
     }
     $names = @($zip.Entries | ForEach-Object { $_.FullName })
-    $mustHave = @("TileResinSmooth", "MainLobbyBuilder", "LeaveConfirmOverlay", "PatchBoot", "UpdateManager", "UpdateDialog", "TableTheme", "CareerPanel", "TingAssistantOverlay", "StatusTelemetryBar", "MahjongNames", "FlipChickenReveal", "table-layout.json", "tile_select", "master_policy_v1.bin", "MasterPolicy", "RoundReviewPanel", "NovicePolicy", "AiStylePolicy")
+    $mustHave = @("TileResinSmooth", "MainLobbyBuilder", "LeaveConfirmOverlay", "PatchBoot", "UpdateManager", "UpdateDialog", "TableTheme", "CareerPanel", "TingAssistantOverlay", "StatusTelemetryBar", "MahjongNames", "FlipChickenReveal", "table-layout.json", "tile_select", "master_policy_v1.bin", "pro_policy_v2.bin", "ProFeatures", "MasterPolicy", "RoundReviewPanel", "NovicePolicy", "AiStylePolicy")
     $mustNotHave = @("LayoutDesigner", "SeatedCharacter", "character_01_seated", "assets/tests/")
     foreach ($token in $mustHave) {
         if (-not ($names | Where-Object { $_ -like "*$token*" } | Select-Object -First 1)) {

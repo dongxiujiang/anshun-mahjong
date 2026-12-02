@@ -1,12 +1,14 @@
 extends RefCounted
-## 轻量纯 GDScript 神经网络推理器（支持从二进制 .bin 权重毫秒级推理与多头评估）。
+## 轻量纯 GDScript 神经网络推理器（兼容 DXMA v1 大师与 v2 职业级双架构权重）。
 
 const Features := preload("res://src/ai/MasterFeatures.gd")
+const ProFeatures := preload("res://src/ai/ProFeatures.gd")
 
 const MAGIC := "DXMA"
 const HEADER_BYTES := 28
 const NET_SCALE_POINTS := 20.0
 
+var model_version := 0
 var state_dim := 0
 var action_dim := 0
 var hidden_dim := 0
@@ -17,6 +19,8 @@ var w_in := PackedFloat32Array()
 var b_in := PackedFloat32Array()
 var w_res := PackedFloat32Array()
 var b_res := PackedFloat32Array()
+var w_res2 := PackedFloat32Array()
+var b_res2 := PackedFloat32Array()
 var w_v := PackedFloat32Array()
 var b_v := PackedFloat32Array()
 var w_g := PackedFloat32Array()
@@ -31,6 +35,7 @@ var loaded := false
 
 func load_binary(path: String) -> bool:
 	loaded = false
+	model_version = 0
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
@@ -40,20 +45,24 @@ func load_binary(path: String) -> bool:
 		return false
 	if raw.slice(0, 4).get_string_from_ascii() != MAGIC:
 		return false
-	var version := raw.decode_u32(4)
-	if version != 1:
+	var version := int(raw.decode_u32(4))
+	if version not in [1, 2]:
 		return false
 	var g := int(raw.decode_u32(8))
 	var a := int(raw.decode_u32(12))
 	var h := int(raw.decode_u32(16))
 	var u := int(raw.decode_u32(20))
 	var d := int(raw.decode_u32(24))
-	if g != Features.STATE_DIM or a != Features.ACTION_DIM or h <= 0 or u <= 0 or d <= 0:
+	var want_g := Features.STATE_DIM if version == 1 else ProFeatures.STATE_DIM
+	var want_a := Features.ACTION_DIM if version == 1 else ProFeatures.ACTION_DIM
+	if g != want_g or a != want_a or h <= 0 or u <= 0 or d <= 0:
 		return false
-	var expected_floats := h * g + h + h * h + h + h + 1 + u * h + u * a + u + d * u + d + 4 * d + 4
+	var extra_res := (h * h + h) if version == 2 else 0
+	var expected_floats := h * g + h + h * h + h + extra_res + h + 1 + u * h + u * a + u + d * u + d + 4 * d + 4
 	if raw.size() != HEADER_BYTES + expected_floats * 4:
 		return false
 
+	model_version = version
 	state_dim = g
 	action_dim = a
 	hidden_dim = h
@@ -66,6 +75,12 @@ func load_binary(path: String) -> bool:
 	b_in = floats.slice(off, off + h); off += h
 	w_res = floats.slice(off, off + h * h); off += h * h
 	b_res = floats.slice(off, off + h); off += h
+	if version == 2:
+		w_res2 = floats.slice(off, off + h * h); off += h * h
+		b_res2 = floats.slice(off, off + h); off += h
+	else:
+		w_res2 = PackedFloat32Array()
+		b_res2 = PackedFloat32Array()
 	w_v = floats.slice(off, off + h); off += h
 	b_v = floats.slice(off, off + 1); off += 1
 	w_g = floats.slice(off, off + u * h); off += u * h
@@ -82,7 +97,7 @@ func load_binary(path: String) -> bool:
 func evaluate(view: Dictionary) -> Dictionary:
 	if not loaded:
 		return {}
-	var ext := Features.extract(view)
+	var ext: Dictionary = ProFeatures.extract(view) if model_version == 2 else Features.extract(view)
 	var state: PackedFloat32Array = ext.state
 	var candidates: Array = ext.candidates
 	if state.size() != state_dim or candidates.is_empty():
@@ -113,6 +128,17 @@ func evaluate(view: Dictionary) -> Dictionary:
 		for col in h:
 			acc += w_res[base + col] * h0[col]
 		h_state[row] = h0[row] + _silu(acc)
+
+	if model_version == 2:
+		var h_next := PackedFloat32Array()
+		h_next.resize(h)
+		for row in h:
+			var acc := b_res2[row]
+			var base := row * h
+			for col in h:
+				acc += w_res2[base + col] * h_state[col]
+			h_next[row] = h_state[row] + _silu(acc)
+		h_state = h_next
 
 	# v_state = W_v @ h_state + b_v
 	var v_norm := b_v[0]

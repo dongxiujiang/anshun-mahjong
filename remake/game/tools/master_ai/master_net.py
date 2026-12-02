@@ -1,4 +1,4 @@
-"""Shared-action policy + multi-head value network matching MasterPolicy.gd."""
+"""Shared-action policy + multi-head value networks matching MasterPolicy.gd (v1 & v2)."""
 from pathlib import Path
 import struct
 import numpy as np
@@ -13,6 +13,14 @@ ACTION_DIM = 24
 HIDDEN_DIM = 128
 PROJ_DIM = 64
 HEAD_DIM = 32
+
+VERSION_V2 = 2
+STATE_DIM_V2 = 230
+ACTION_DIM_V2 = 36
+HIDDEN_DIM_V2 = 192
+PROJ_DIM_V2 = 96
+HEAD_DIM_V2 = 48
+
 NET_SCALE_POINTS = 20.0
 
 
@@ -24,8 +32,10 @@ class MasterNet(nn.Module):
         hidden_dim: int = HIDDEN_DIM,
         proj_dim: int = PROJ_DIM,
         head_dim: int = HEAD_DIM,
+        version: int = VERSION,
     ) -> None:
         super().__init__()
+        self.version = version
         self.state_dim = state_dim
         self.action_dim = action_dim
         self.hidden_dim = hidden_dim
@@ -34,6 +44,7 @@ class MasterNet(nn.Module):
 
         self.fc_in = nn.Linear(state_dim, hidden_dim)
         self.fc_res = nn.Linear(hidden_dim, hidden_dim)
+        self.fc_res2 = nn.Linear(hidden_dim, hidden_dim) if version == 2 else None
         self.fc_v = nn.Linear(hidden_dim, 1)
         self.fc_g = nn.Linear(hidden_dim, proj_dim, bias=False)
         self.fc_a = nn.Linear(action_dim, proj_dim, bias=True)
@@ -43,17 +54,18 @@ class MasterNet(nn.Module):
     def encode_state(self, state: torch.Tensor):
         h0 = F.silu(self.fc_in(state))
         h_state = h0 + F.silu(self.fc_res(h0))
+        if self.fc_res2 is not None:
+            h_state = h_state + F.silu(self.fc_res2(h_state))
         v_norm = self.fc_v(h_state).squeeze(-1)
         g_proj = self.fc_g(h_state)
         return g_proj, v_norm
 
     def score_candidates(self, g_proj: torch.Tensor, cand_features: torch.Tensor) -> torch.Tensor:
-        # g_proj: (..., proj_dim) or (B, 1, proj_dim), cand_features: (B, K, action_dim)
         if g_proj.dim() == cand_features.dim() - 1:
             g_proj = g_proj.unsqueeze(-2)
         u = F.silu(g_proj + self.fc_a(cand_features))
         h2 = F.silu(self.fc_2(u))
-        return self.fc_out(h2)  # (..., K, 4): [logit, q_norm, logit_ready, logit_dealin]
+        return self.fc_out(h2)
 
     def forward(self, state: torch.Tensor, cand_features: torch.Tensor):
         g_proj, v_norm = self.encode_state(state)
@@ -61,24 +73,26 @@ class MasterNet(nn.Module):
         return out, v_norm
 
 
-def export_bin(model: MasterNet, path: Path) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    header = struct.pack(
-        "<4s6I",
-        MAGIC,
-        VERSION,
-        model.state_dim,
-        model.action_dim,
-        model.hidden_dim,
-        model.proj_dim,
-        model.head_dim,
-    )
+def MasterNetV2(
+    state_dim: int = STATE_DIM_V2,
+    action_dim: int = ACTION_DIM_V2,
+    hidden_dim: int = HIDDEN_DIM_V2,
+    proj_dim: int = PROJ_DIM_V2,
+    head_dim: int = HEAD_DIM_V2,
+) -> MasterNet:
+    return MasterNet(state_dim, action_dim, hidden_dim, proj_dim, head_dim, version=VERSION_V2)
+
+
+def _tensor_order(model: MasterNet) -> list[torch.Tensor]:
     tensors = [
         model.fc_in.weight,
         model.fc_in.bias,
         model.fc_res.weight,
         model.fc_res.bias,
+    ]
+    if model.fc_res2 is not None:
+        tensors.extend([model.fc_res2.weight, model.fc_res2.bias])
+    tensors.extend([
         model.fc_v.weight,
         model.fc_v.bias,
         model.fc_g.weight,
@@ -88,9 +102,25 @@ def export_bin(model: MasterNet, path: Path) -> None:
         model.fc_2.bias,
         model.fc_out.weight,
         model.fc_out.bias,
-    ]
+    ])
+    return tensors
+
+
+def export_bin(model: MasterNet, path: Path) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = struct.pack(
+        "<4s6I",
+        MAGIC,
+        int(getattr(model, "version", 2 if model.fc_res2 is not None else 1)),
+        model.state_dim,
+        model.action_dim,
+        model.hidden_dim,
+        model.proj_dim,
+        model.head_dim,
+    )
     buf = bytearray(header)
-    for t in tensors:
+    for t in _tensor_order(model):
         arr = np.ascontiguousarray(t.detach().cpu().to(torch.float32).numpy().ravel(), dtype="<f4")
         buf.extend(arr.tobytes())
     tmp = path.with_suffix(".bin.tmp")
@@ -101,29 +131,14 @@ def export_bin(model: MasterNet, path: Path) -> None:
 def load_bin(path: Path, device: str = "cpu") -> MasterNet:
     raw = Path(path).read_bytes()
     magic, ver, g, a, h, u, d = struct.unpack_from("<4s6I", raw, 0)
-    assert magic == MAGIC and ver == VERSION, (magic, ver)
-    model = MasterNet(g, a, h, u, d)
+    assert magic == MAGIC and ver in (1, 2), (magic, ver)
+    model = MasterNet(g, a, h, u, d, version=ver)
     floats = np.frombuffer(raw[28:], dtype="<f4")
-    tensors = [
-        model.fc_in.weight,
-        model.fc_in.bias,
-        model.fc_res.weight,
-        model.fc_res.bias,
-        model.fc_v.weight,
-        model.fc_v.bias,
-        model.fc_g.weight,
-        model.fc_a.weight,
-        model.fc_a.bias,
-        model.fc_2.weight,
-        model.fc_2.bias,
-        model.fc_out.weight,
-        model.fc_out.bias,
-    ]
     off = 0
     with torch.no_grad():
-        for t in tensors:
+        for t in _tensor_order(model):
             n = t.numel()
             t.copy_(torch.from_numpy(floats[off : off + n].copy()).view_as(t))
             off += n
-    assert off == len(floats)
+    assert off == len(floats), (off, len(floats))
     return model.to(device)

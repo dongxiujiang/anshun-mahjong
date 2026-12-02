@@ -65,7 +65,7 @@ func _difficulty() -> void:
 	for unsupported in ["", "b18", "Medium"]:
 		check(Ai.decide(view, unsupported).is_empty(), "unsupported difficulty %s does not select an implicit tier" % unsupported)
 	var style_decisions := {}
-	for style in ["low", "medium", "speed", "defense", "aggressive", "high", "mixed"]:
+	for style in ["low", "medium", "speed", "defense", "aggressive", "high", "pro", "mixed"]:
 		var move := Ai.decide(view, style)
 		check(_legal(view, move), "personality %s returns a legal move" % style)
 		style_decisions[style] = move

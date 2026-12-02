@@ -129,8 +129,8 @@ static func explain(view: Dictionary, level: String, decision: Dictionary) -> Di
 				message += "。"
 
 	var result := {"prompt_id": legal.prompt_id, "action": action, "tile_id": id, "tile": tile, "message": message}
-	var master := Ai.master_policy()
-	if level == "high" and master != null and master.loaded:
+	var master = Ai.pro_policy() if level == "pro" else Ai.master_policy() if level == "high" else null
+	if master != null and master.loaded:
 		var eval := master.evaluate(view)
 		var ranked: Array = eval.get("ranked", [])
 		if not ranked.is_empty():
@@ -154,7 +154,7 @@ static func explain(view: Dictionary, level: String, decision: Dictionary) -> Di
 					"p_dealin": float(item.p_dealin),
 				})
 			var reasons := build_reasons(chosen_item if not chosen_item.is_empty() else ranked[0], alt_item)
-			result["coach_mode"] = "master"
+			result["coach_mode"] = "pro" if level == "pro" else "master"
 			result["v_points"] = float(eval.get("v_points", 0.0))
 			result["top_choices"] = top_choices
 			result["reasons"] = reasons

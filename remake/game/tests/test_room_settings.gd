@@ -66,7 +66,7 @@ func _difficulty() -> void:
 	check(not host.set_difficulty("south","old-room","high"), "old room request rejected")
 	check(not host.set_difficulty("south",view.room.room_instance_id,"impossible"), "unknown difficulty rejected")
 	check(host.set_difficulty("south",view.room.room_instance_id,"high"), "owner queues next round difficulty")
-	for extra_style in ["speed", "defense", "aggressive", "mixed"]:
+	for extra_style in ["speed", "defense", "aggressive", "pro", "mixed"]:
 		check(host.set_difficulty("south", view.room.room_instance_id, extra_style), "owner can select style " + extra_style)
 	check(host.set_difficulty("south", view.room.room_instance_id, "high"), "owner restores high queued before handover check")
 	check(host.view_for("east").room.difficulty=="low" and host.view_for("east").room.next_difficulty=="high", "everyone sees current and pending levels")

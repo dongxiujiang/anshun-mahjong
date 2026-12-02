@@ -21,7 +21,7 @@ func _initialize() -> void:
 	_check(not settings.update({"difficulty": "unknown"}))
 	_check(settings.profile() == defaults)
 	_check(settings.update({"nickname": "晚风1", "difficulty": "high", "suit_order": ["tong", "tiao", "wan"], "draw_style": "random", "novice": true}))
-	for style in ["speed", "defense", "aggressive", "mixed"]:
+	for style in ["speed", "defense", "aggressive", "pro", "mixed"]:
 		_check(settings.update({"difficulty": style}) and Settings.new(path).profile().difficulty == style)
 	_check(settings.update({"difficulty": "high"}))
 	_check(not settings.profile_complete() and not settings.save_profile("错误!", 5))
