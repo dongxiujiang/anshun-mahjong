@@ -1,0 +1,115 @@
+"""Persistent multi-worker Godot batched rollout pool."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import os
+import subprocess
+import threading
+
+GAME_DIR = Path(__file__).resolve().parents[2]
+
+
+class GodotBatchPool:
+    def __init__(self, godot_exe: Path, work_dir: Path, workers: int = 16) -> None:
+        self.godot_exe = str(godot_exe)
+        self.work_dir = Path(work_dir)
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        self.temp = TemporaryDirectory(dir=self.work_dir, prefix="workers_")
+        self.workers = max(1, workers)
+        self.pool = ThreadPoolExecutor(max_workers=self.workers)
+        self.local = threading.local()
+        self.procs = []
+        self.lock = threading.Lock()
+
+    def _run_chunk(self, job: dict) -> list[dict]:
+        proc = getattr(self.local, "proc", None)
+        if proc is None or proc.poll() is not None:
+            folder = Path(self.temp.name) / str(threading.get_ident())
+            folder.mkdir(parents=True, exist_ok=True)
+            box = folder / "job.json"
+            cmd = [
+                self.godot_exe,
+                "--headless",
+                "--max-threads",
+                "1",
+                "--path",
+                str(GAME_DIR),
+                "--log-file",
+                str(folder / "engine.log"),
+                "--script",
+                "res://tools/master_ai/master_worker.gd",
+                "--",
+                str(box),
+                str(os.getpid()),
+            ]
+            flags = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == "nt" else 0
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=flags,
+            )
+            self.local.proc = proc
+            self.local.box = box
+            with self.lock:
+                self.procs.append(proc)
+
+        box = self.local.box
+        tmp = box.with_suffix(".tmp")
+        tmp.write_text(json.dumps(job), encoding="utf-8")
+        tmp.replace(box)
+
+        for line in proc.stdout:
+            if line.startswith("BATCH "):
+                return json.loads(line[6:])["games"]
+            if "ERROR:" in line or "SCRIPT ERROR" in line:
+                log_tail = ""
+                raise RuntimeError(f"Worker error: {line.strip()} {log_tail}")
+        rc = proc.wait()
+        raise RuntimeError(f"Godot batch worker exited unexpectedly (rc={rc})")
+
+    def run_deals(
+        self,
+        deals: list[dict],
+        models: dict[str, str],
+        collect_samples: bool = False,
+        record_roles: list[str] | None = None,
+        explore: bool = False,
+        temperature: float = 1.0,
+        chunk_size: int = 12,
+    ) -> list[dict]:
+        if not deals:
+            return []
+        chunks = [deals[i : i + chunk_size] for i in range(0, len(deals), chunk_size)]
+        jobs = [
+            {
+                "deals": ch,
+                "models": {k: str(v) for k, v in models.items()},
+                "collect_samples": collect_samples,
+                "record_roles": record_roles or [],
+                "explore": explore,
+                "temperature": float(temperature),
+            }
+            for ch in chunks
+        ]
+        results = []
+        for batch_games in self.pool.map(self._run_chunk, jobs):
+            results.extend(batch_games)
+        return results
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=True)
+        for p in self.procs:
+            try:
+                if p.poll() is None:
+                    p.terminate()
+                    p.wait(timeout=5)
+                if p.stdout:
+                    p.stdout.close()
+            except Exception:
+                pass
+        self.procs.clear()
+        self.temp.cleanup()

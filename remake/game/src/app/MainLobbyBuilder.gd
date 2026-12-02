@@ -689,7 +689,8 @@ static func build_settlement(app) -> void:
 	var final_view = SettlementView.new()
 	app._frame.add_child(final_view)
 	var record = app._record_controls() if not app.table_play_only and int(result.get("viewer_seat", -1)) >= 0 else null
-	final_view.show_result(result, app._mode, app._request_leave, app._prepare_next_round, record, app.table_play_only, app._toggle_settlement_peek, app._open_seat_picker)
+	var review_cb: Callable = app._settlement_review_callback()
+	final_view.show_result(result, app._mode, app._request_leave, app._prepare_next_round, record, app.table_play_only, app._toggle_settlement_peek, app._open_seat_picker, review_cb)
 	app._next_round_button = final_view.next_button
 	if app.table_play_only:
 		final_view.minimum_size_changed.connect(app._queue_hud_layout)

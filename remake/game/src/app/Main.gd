@@ -46,6 +46,9 @@ const TileArt := preload("res://src/presentation/TileArt.gd")
 const VoiceController := preload("res://src/audio/VoiceController.gd")
 const SoundStage := preload("res://src/audio/SoundStage.gd")
 const TeachingController := preload("res://src/ai/TeachingController.gd")
+const AiPlayer := preload("res://src/ai/AiPlayer.gd")
+const RoundCoachTracker := preload("res://src/ai/RoundCoachTracker.gd")
+const RoundReviewPanel := preload("res://src/app/RoundReviewPanel.gd")
 const WINDS := ["东", "南", "西", "北"]
 const MODE_NAMES := {"solo": "单机", "online": "在线"}
 const RECOVERY_RETRY_SECONDS := OnlineSessionFlow.RECOVERY_RETRY_SECONDS
@@ -65,6 +68,10 @@ var _voice: VoiceController
 var _sound: SoundStage
 var _teaching: TeachingController
 var _teaching_enabled := false
+var _coach_tracker := RoundCoachTracker.new()
+var _round_review_panel: RoundReviewPanel
+var _round_review_cache_key := ""
+var _round_review_mistakes: Array = []
 var _table: TableView
 var _dice: Dice
 var _settings: Preferences
@@ -568,6 +575,8 @@ func _show(screen: String) -> void:
 		else:
 			_retire_settings_panel()
 	_retire_next_round()
+	if screen != "settlement":
+		_close_round_review()
 	if screen != "play":
 		_cancel_sort()
 		_sort_wait_ack = false
@@ -1759,7 +1768,14 @@ func _request_teaching() -> void:
 	if _choices().is_empty():
 		_teaching.cancel()
 		_teaching_status.text = "等待你的操作"
-	elif _teaching.recommend(_view):
+		return
+	var coach_view := _view
+	if AiPlayer.has_master_policy() and str(_view.get("room", {}).get("difficulty", "")) != "high":
+		coach_view = _view.duplicate(false)
+		var room_copy: Dictionary = _view.room.duplicate(false)
+		room_copy["difficulty"] = "high"
+		coach_view["room"] = room_copy
+	if _teaching.recommend(coach_view):
 		if _teaching_status.text.is_empty() or _teaching_status.text == "等待你的操作":
 			_teaching_status.text = "正在分析"
 
@@ -1774,12 +1790,14 @@ func _receive_teaching(result: Dictionary) -> void:
 		return
 	if _view.is_empty() or result.room_instance_id != _view.room.room_instance_id or int(result.round_number) != int(_view.room.round_number) or int(result.prompt_id) != int(_round_projection.get("prompt_id", -1)):
 		return
-	_teaching_status.text = result.message
+	var display_text := str(result.get("coach_summary", result.message))
+	_teaching_status.text = display_text
 	if is_instance_valid(_table):
 		var rec_id := int(result.get("tile_id", -1))
 		_table.set_hint_tile(rec_id if str(result.get("action", "")) in ["discard", "ready", "concealed_kong", "add_kong"] else -1)
-	if is_instance_valid(_ting_overlay) and not str(result.get("message", "")).is_empty():
-		_ting_overlay.show_toast("参谋建议：" + str(result.message), 2.2)
+	if is_instance_valid(_ting_overlay) and not display_text.is_empty():
+		var prefix := "大师参谋：" if str(result.get("coach_mode", "")) == "master" else "参谋建议："
+		_ting_overlay.show_toast(prefix + display_text, 2.8 if str(result.get("coach_mode", "")) == "master" else 2.2)
 
 func _refresh_smart_assist() -> void:
 	var enabled: bool = bool(_settings.profile().get("smart_hints", true)) and _screen == "play" and not _round_projection.is_empty() and not _view.is_empty()
@@ -2235,9 +2253,12 @@ func _submit_action(action: String, tile_id: int, confirmed_swipe: bool = false)
 		return
 	if _own_turn_hand_moving() and not (action == "discard" and confirmed_swipe):
 		return
+	var review_snapshot := _view.duplicate(true) if AiPlayer.has_master_policy() else {}
 	if not _client.submit(int(choices.prompt_id), action, tile_id):
 		_table_message.text = "该操作暂不可用"
 		return
+	if not review_snapshot.is_empty():
+		_coach_tracker.record_submission(review_snapshot, action, tile_id)
 	if _tile_action.is_empty():
 		_show_table_notice()
 	else:
@@ -2405,6 +2426,42 @@ func _settlement_viewer() -> int:
 
 func _refresh_settlement_names() -> void:
 	TableSettlementFlow.refresh_settlement_names(self)
+
+
+func _settlement_review_callback() -> Callable:
+	if _view.is_empty() or _view.get("room", {}).is_empty() or _view.get("settlement", {}).is_empty():
+		return Callable()
+	var key := "%s/%d" % [str(_view.room.get("room_instance_id", "")), int(_view.settlement.get("round_number", 0))]
+	if _round_review_cache_key != key:
+		_round_review_cache_key = key
+		_round_review_mistakes = _coach_tracker.analyze_round() if AiPlayer.has_master_policy() else []
+	return _open_round_review if not _round_review_mistakes.is_empty() else Callable()
+
+
+func _open_round_review() -> void:
+	_close_round_review()
+	if _round_review_mistakes.is_empty():
+		return
+	_round_review_panel = RoundReviewPanel.new()
+	_safe.add_child(_round_review_panel)
+	_round_review_panel.show_mistakes(_round_review_mistakes, _close_round_review)
+	_round_review_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	var w := clampf(_safe.size.x * 0.68, 560.0, 740.0)
+	var h := clampf(_safe.size.y * 0.72, 340.0, 480.0)
+	_round_review_panel.custom_minimum_size = Vector2(w, h)
+	_round_review_panel.size = Vector2(w, h)
+	_round_review_panel.offset_left = -w * 0.5
+	_round_review_panel.offset_right = w * 0.5
+	_round_review_panel.offset_top = -h * 0.5
+	_round_review_panel.offset_bottom = h * 0.5
+
+
+func _close_round_review() -> void:
+	if is_instance_valid(_round_review_panel):
+		if _round_review_panel.get_parent():
+			_round_review_panel.get_parent().remove_child(_round_review_panel)
+		_round_review_panel.queue_free()
+	_round_review_panel = null
 
 
 func _refresh_settlement_ready() -> void:

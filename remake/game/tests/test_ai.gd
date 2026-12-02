@@ -55,7 +55,9 @@ func _difficulty() -> void:
 	var medium := Ai.decide(view, "medium")
 	var high := Ai.decide(view, "high")
 	check(_legal(view, low) and _legal(view, medium) and _legal(view, high), "each difficulty returns a legal move")
-	check(low != medium and medium == high, "production low and medium behave differently while high matches medium")
+	check(low != medium, "production low and medium behave differently")
+	if not Ai.has_master_policy():
+		check(medium == high, "fallback high matches medium when master weights are absent")
 	for unsupported in ["", "b18", "Medium"]:
 		check(Ai.decide(view, unsupported).is_empty(), "unsupported difficulty %s does not select an implicit tier" % unsupported)
 

@@ -9,9 +9,48 @@ const VALUE := preload("res://src/ai/AiValueModel.gd")
 const OPPONENT := preload("res://src/ai/AiOpponentModel.gd")
 const MCTS := preload("res://src/ai/AiMctsSearch.gd")
 const RISK_CALIBRATION := preload("res://src/ai/AiRiskCalibration.gd")
+const MASTER_POLICY := preload("res://src/ai/MasterPolicy.gd")
 const DIFFICULTIES := ["low", "medium", "high"]
+const MASTER_MODEL_PATH := "res://assets/ai/master_policy_v1.bin"
 const SEARCH_WINDOW := 0.35
 const KEEP_TENPAI_SLACK := 2
+
+static var _master_policy: MASTER_POLICY = null
+static var _master_checked := false
+static var _master_mutex := Mutex.new()
+
+
+## 线程安全地懒加载大师自学习神经网络权重；权重文件不存在时自动回退传统策略。
+static func master_policy() -> MASTER_POLICY:
+	_master_mutex.lock()
+	if not _master_checked:
+		_master_checked = true
+		if FileAccess.file_exists(MASTER_MODEL_PATH):
+			var candidate := MASTER_POLICY.new()
+			if candidate.load_binary(MASTER_MODEL_PATH):
+				_master_policy = candidate
+	var result := _master_policy
+	_master_mutex.unlock()
+	return result
+
+
+static func has_master_policy() -> bool:
+	var pol := master_policy()
+	return pol != null and pol.loaded
+
+
+static func set_master_policy_for_test(policy: MASTER_POLICY) -> void:
+	_master_mutex.lock()
+	_master_policy = policy
+	_master_checked = true
+	_master_mutex.unlock()
+
+
+static func reset_master_policy_cache() -> void:
+	_master_mutex.lock()
+	_master_policy = null
+	_master_checked = false
+	_master_mutex.unlock()
 
 var opponent_model := OPPONENT.new()
 var mcts := MCTS.new()
@@ -51,6 +90,11 @@ static func decide(view: Dictionary, difficulty: String) -> Dictionary:
 	elif actions == ["pass"]:
 		selected = {"action": "pass", "tile_id": legal.get("tile_id", -1)}
 	else:
+		var master := master_policy() if difficulty == "high" else null
+		if master != null and master.loaded:
+			var picked := master.decide(view, false)
+			if not picked.is_empty():
+				return {"action": picked.action, "tile_id": picked.tile_id, "prompt_id": legal.prompt_id}
 		var observation := Observation.new(view)
 		var policy = new(difficulty)
 		if view.phase == "response":

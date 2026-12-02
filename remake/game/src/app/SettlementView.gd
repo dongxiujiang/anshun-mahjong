@@ -36,7 +36,7 @@ var _headings:=[]
 var _fade_in: Tween
 
 
-func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable, next_round: Callable, record: Control = null, table_overlay:bool=false, peek_toggle: Callable = Callable(), change_seat: Callable = Callable()) -> void:
+func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable, next_round: Callable, record: Control = null, table_overlay:bool=false, peek_toggle: Callable = Callable(), change_seat: Callable = Callable(), review_callback: Callable = Callable()) -> void:
 	_stop_fade()
 	if _table_overlay and not table_overlay:
 		remove_theme_stylebox_override("panel")
@@ -118,6 +118,10 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		var seat_button := UI.button("换座", change_seat)
 		seat_button.custom_minimum_size = Vector2(64, 34) if table_overlay else Vector2(84, 46)
 		controls.add_child(seat_button)
+	if review_callback.is_valid():
+		var review_button := UI.button("大师复盘", review_callback)
+		review_button.custom_minimum_size = Vector2(92, 34) if table_overlay else Vector2(114, 46)
+		controls.add_child(review_button)
 	if mode == "solo":
 		next_button = UI.button("下一局", next_round, true)
 	else:
