@@ -28,6 +28,7 @@ const DEFAULTS := {
 	"microphone_gain": 0.8,
 	"speaker_gain": 0.8,
 	"difficulty": "medium",
+	"seat_difficulties": [[], [], [], []],
 	"quality": "soft_smooth",
 	"power_save": false,
 	"quality_manual": false,
@@ -158,6 +159,8 @@ static func _valid(key: String, value) -> bool:
 			return value is String and VoicePacks.ORDER.has(value)
 		"difficulty":
 			return value is String and value in AiPlayer.DIFFICULTIES
+		"seat_difficulties":
+			return AiPlayer.valid_seat_difficulties(value)
 		"quality":
 			return MotionConfig.QUALITY_LABELS.has(value)
 		"directory_url", "update_manifest_url":

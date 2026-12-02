@@ -166,6 +166,11 @@ func set_difficulty(level: String) -> bool:
 	if view.get("room", {}).is_empty(): return false
 	return _command({"kind":"difficulty", "instance":view.room.room_instance_id, "level":level})
 
+
+func set_seat_difficulties(pools: Array) -> bool:
+	if view.get("room", {}).is_empty(): return false
+	return _command({"kind": "seat_difficulties", "instance": view.room.room_instance_id, "pools": pools.duplicate(true)})
+
 func set_ready(ready: bool) -> bool:
 	return _command({"kind": "ready", "ready": ready})
 
@@ -307,6 +312,8 @@ func _dispatch(connection_id: String, packet: Dictionary) -> bool:
 			return _host.disconnect_human(connection_id, true)
 		"difficulty":
 			return packet.get("instance") is String and packet.get("level") is String and _host.set_difficulty(connection_id, packet.instance, packet.level)
+		"seat_difficulties":
+			return packet.get("instance") is String and packet.get("pools") is Array and _host.set_seat_difficulties(connection_id, packet.instance, packet.pools)
 		"presentation_finished":
 			if packet.has("seat") or not packet.get("instance") is String or not _integer(packet.get("round"),1,2147483647) or not _integer(packet.get("prompt"),0,2147483647):return false
 			return _host.acknowledge_presentation(connection_id,packet.instance,packet.round,packet.prompt)

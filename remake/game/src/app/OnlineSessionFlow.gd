@@ -45,6 +45,7 @@ static func create_online(app) -> void:
 		app._set_status("正在创建房间…")
 		var settings: Dictionary = app._room_clocks()
 		settings.difficulty = profile.difficulty
+		settings.seat_difficulties = profile.get("seat_difficulties", [[], [], [], []])
 		app._directory.create_room(name if not name.is_empty() else profile.nickname + "麻将局", settings, number)
 
 

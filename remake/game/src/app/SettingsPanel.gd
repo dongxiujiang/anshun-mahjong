@@ -20,6 +20,11 @@ var _error: Label
 var content: VBoxContainer
 var _difficulty_hint: Label
 var _room_difficulty := ""
+var _room_seat_difficulties := [[], [], [], []]
+var _seat_diff_pools := [[], [], [], []]
+var _seat_diff_buttons := []
+var _seat_diff_summaries := []
+var _seat_diff_reset_btn: Button
 var _can_edit_difficulty := true
 var tabs: TabContainer
 var _operation_notice: Control
@@ -80,6 +85,8 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	_option(play_fields, "人机风格", "difficulty", AiPlayer.option_labels(), AiPlayer.OPTION_ORDER, profile.difficulty)
 	_difficulty_hint = UI.label("人机风格：新建牌局时生效", 12, UI.MUTED)
 	play_fields.get_parent().add_child(_difficulty_hint)
+
+	_build_seat_difficulties_section(content, profile.get("seat_difficulties", [[], [], [], []]))
 
 	# 页签 2：声音（仅包含音频与语音控制，双栏分组清爽排布）
 	var sound_page := _page("声音", "sound")
@@ -149,6 +156,7 @@ func reset_values(profile: Dictionary, can_edit_profile: bool) -> void:
 		elif field is HSlider:
 			field.value = profile[key]
 	_profile_button.visible = can_edit_profile
+	_apply_seat_difficulties_ui(profile.get("seat_difficulties", [[], [], [], []]))
 	_error.text = ""
 	tabs.current_tab = 0
 	UI.focus_later(_profile_button if can_edit_profile else _fields.table_theme)
@@ -214,16 +222,144 @@ func show_error(text: String) -> void:
 
 func apply_room(room: Dictionary, can_edit: bool) -> void:
 	var chosen: String = room.get("next_difficulty", room.get("difficulty", "medium"))
+	var room_pools := AiPlayer.normalize_seat_difficulties(room.get("next_seat_difficulties", room.get("seat_difficulties", [[], [], [], []])))
+	var cur_pools := AiPlayer.normalize_seat_difficulties(room.get("seat_difficulties", [[], [], [], []]))
 	var option: OptionButton = _fields.difficulty
 	if chosen != _room_difficulty or can_edit != _can_edit_difficulty:
 		for index in option.item_count:
 			if option.get_item_metadata(index) == chosen:
 				option.select(index)
+	if room_pools != _room_seat_difficulties or can_edit != _can_edit_difficulty:
+		_apply_seat_difficulties_ui(room_pools)
 	_room_difficulty = chosen
+	_room_seat_difficulties = room_pools.duplicate(true)
 	_can_edit_difficulty = can_edit
 	option.disabled = not can_edit
-	var pending: bool = room.get("difficulty", chosen) != chosen
+	_set_seat_difficulties_editable(can_edit)
+	var pending: bool = room.get("difficulty", chosen) != chosen or cur_pools != room_pools
 	_difficulty_hint.text = ("下一局生效" if pending else "局中修改从下一局生效") if can_edit else ("房主设置 · 下一局生效" if pending else "房主设置")
+
+
+func _build_seat_difficulties_section(parent: Control, initial_pools) -> void:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", UI.card(Color("#0c201be6"), 12, 10, Color("#3e6253"), 1))
+	parent.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	card.add_child(col)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	col.add_child(top)
+	var heading := UI.label("分座位人机难度（可多选，多选每局随机；不选则跟随上方人机风格）", 14, UI.GOLD)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(heading)
+	_seat_diff_reset_btn = UI.button("全部跟随默认", func():
+		_apply_seat_difficulties_ui([[], [], [], []])
+	)
+	_seat_diff_reset_btn.custom_minimum_size = Vector2(116, 30)
+	_seat_diff_reset_btn.add_theme_font_size_override("font_size", 13)
+	top.add_child(_seat_diff_reset_btn)
+
+	_seat_diff_buttons.clear()
+	_seat_diff_summaries.clear()
+	var winds := ["东家", "南家", "西家", "北家"]
+	var normal_box := UI.card(Color("#122922"), 8, 4, Color("#3c5e4f"), 1)
+	var hover_box := UI.card(Color("#1a382e"), 8, 4, Color("#6e9e84"), 1)
+	var pressed_box := UI.card(Color("#26523f"), 8, 4, UI.GOLD_BORDER, 2)
+	var disabled_box := UI.card(Color("#101f1ae0"), 8, 4, Color("#2b4238"), 1)
+
+	for seat in 4:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		col.add_child(row)
+		var seat_lbl := UI.label(winds[seat], 14, UI.INK)
+		seat_lbl.custom_minimum_size.x = 40
+		row.add_child(seat_lbl)
+
+		var pills := HBoxContainer.new()
+		pills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pills.add_theme_constant_override("separation", 5)
+		row.add_child(pills)
+		var seat_btns := []
+		for key in AiPlayer.STYLE_KEYS:
+			var btn := Button.new()
+			btn.toggle_mode = true
+			btn.text = AiPlayer.display_name(key)
+			btn.custom_minimum_size = Vector2(0, 32)
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.add_theme_font_size_override("font_size", 13)
+			btn.add_theme_stylebox_override("normal", normal_box)
+			btn.add_theme_stylebox_override("hover", hover_box)
+			btn.add_theme_stylebox_override("pressed", pressed_box)
+			btn.add_theme_stylebox_override("hover_pressed", pressed_box)
+			btn.add_theme_stylebox_override("disabled", disabled_box)
+			btn.add_theme_color_override("font_pressed_color", UI.GOLD_BRIGHT)
+			btn.set_meta("style_key", key)
+			btn.toggled.connect(func(_pressed: bool): _on_seat_pill_toggled(seat))
+			pills.add_child(btn)
+			seat_btns.append(btn)
+		_seat_diff_buttons.append(seat_btns)
+
+		var summary := UI.label("跟随默认", 13, UI.MUTED)
+		summary.custom_minimum_size.x = 116
+		summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(summary)
+		_seat_diff_summaries.append(summary)
+
+	_apply_seat_difficulties_ui(initial_pools)
+
+
+func _on_seat_pill_toggled(seat: int) -> void:
+	if seat < 0 or seat >= _seat_diff_buttons.size():
+		return
+	var selected := []
+	for btn in _seat_diff_buttons[seat]:
+		if btn.button_pressed:
+			selected.append(str(btn.get_meta("style_key")))
+	_seat_diff_pools[seat] = AiPlayer.normalize_seat_difficulties([selected, [], [], []])[0]
+	_refresh_seat_diff_summary(seat)
+
+
+func _apply_seat_difficulties_ui(raw_pools) -> void:
+	_seat_diff_pools = AiPlayer.normalize_seat_difficulties(raw_pools)
+	for seat in mini(4, _seat_diff_buttons.size()):
+		var pool: Array = _seat_diff_pools[seat]
+		for btn in _seat_diff_buttons[seat]:
+			var key := str(btn.get_meta("style_key"))
+			btn.set_pressed_no_signal(key in pool)
+		_refresh_seat_diff_summary(seat)
+
+
+func _refresh_seat_diff_summary(seat: int) -> void:
+	if seat < 0 or seat >= _seat_diff_summaries.size():
+		return
+	var pool: Array = _seat_diff_pools[seat]
+	var lbl: Label = _seat_diff_summaries[seat]
+	if pool.is_empty():
+		lbl.text = "跟随默认"
+		lbl.add_theme_color_override("font_color", UI.MUTED)
+	elif pool.size() == 1:
+		lbl.text = "固定 · " + AiPlayer.display_name(str(pool[0]))
+		lbl.add_theme_color_override("font_color", UI.INK)
+	else:
+		lbl.text = AiPlayer.pool_label(pool)
+		lbl.add_theme_color_override("font_color", UI.GOLD_BRIGHT)
+	if is_instance_valid(_seat_diff_reset_btn):
+		var any_custom := false
+		for p in _seat_diff_pools:
+			if not p.is_empty():
+				any_custom = true
+				break
+		_seat_diff_reset_btn.disabled = (not _can_edit_difficulty) or (not any_custom)
+
+
+func _set_seat_difficulties_editable(can_edit: bool) -> void:
+	for seat_btns in _seat_diff_buttons:
+		for btn in seat_btns:
+			btn.disabled = not can_edit
+	_refresh_seat_diff_summary(0)
 
 
 func _add_field(fields: GridContainer, text: String, key: String, control: Control) -> void:
@@ -343,4 +479,5 @@ func values() -> Dictionary:
 			changes[key] = field.button_pressed
 		elif field is HSlider:
 			changes[key] = field.value
+	changes["seat_difficulties"] = AiPlayer.normalize_seat_difficulties(_seat_diff_pools)
 	return changes

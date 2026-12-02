@@ -34,6 +34,9 @@ var _mode := ""
 var _first_dealer := -1
 var _level := "medium"
 var _next_level := "medium"
+var _seat_difficulties := [[], [], [], []]
+var _next_seat_difficulties := [[], [], [], []]
+var _resolved_seat_difficulties := ["medium", "medium", "medium", "medium"]
 var _ai_delay := Pace.AI_WAIT_MS
 var _discard_ms := Clock.DISCARD_MS
 var _response_ms := Clock.RESPONSE_MS
@@ -67,6 +70,11 @@ func configure(room_number: String, mode: String, first_dealer: int, settings: D
 		return false
 	_level = str(settings.get("difficulty", "medium"))
 	_next_level = _level
+	var raw_pools = settings.get("seat_difficulties", [[], [], [], []])
+	if not AiPlayer.valid_seat_difficulties(raw_pools):
+		return false
+	_seat_difficulties = AiPlayer.normalize_seat_difficulties(raw_pools)
+	_next_seat_difficulties = _seat_difficulties.duplicate(true)
 	_ai_delay = int(settings.get("ai_delay_ms", Pace.AI_WAIT_MS))
 	_discard_ms = int(settings.get("discard_ms", Clock.DISCARD_MS))
 	_response_ms = int(settings.get("response_ms", Clock.RESPONSE_MS))
@@ -91,6 +99,7 @@ func configure(room_number: String, mode: String, first_dealer: int, settings: D
 	_submitter.configure(_instance, mode, record_url, str(settings.get("record_storage", "user://record-outbox-v1")))
 	_clock = Clock.new(_instance)
 	_rng.randomize()
+	_reroll_seat_difficulties(0)
 	return true
 
 func _ready() -> void:
@@ -211,6 +220,17 @@ func set_auto_play(connection_id: String, instance: String, number: int, enabled
 		_refresh()
 	return change >= 0
 
+func _reroll_seat_difficulties(round_number: int) -> void:
+	var ai_ids := []
+	if _session != null:
+		var seats_data: Array = _session.authority_status(_now()).room.seats
+		for m in seats_data:
+			ai_ids.append(int(m.ai_id))
+	_resolved_seat_difficulties = AiPlayer.resolve_round_seat_difficulties(
+		_level, _seat_difficulties, _instance, round_number, _rng, ai_ids
+	)
+
+
 func set_difficulty(connection_id: String, instance: String, level: String) -> bool:
 	if _closed or instance != _instance or level not in AiPlayer.DIFFICULTIES:
 		return false
@@ -220,6 +240,21 @@ func set_difficulty(connection_id: String, instance: String, level: String) -> b
 	_next_level = level
 	if view.room.phase != Room.Phase.IN_ROUND:
 		_level = level
+		_reroll_seat_difficulties(int(view.room.round_number))
+	_publish()
+	return true
+
+
+func set_seat_difficulties(connection_id: String, instance: String, pools: Array) -> bool:
+	if _closed or instance != _instance or not AiPlayer.valid_seat_difficulties(pools):
+		return false
+	var view := _session.view_for(connection_id, _now())
+	if view.is_empty() or view.room.owner_player_id != view.room.seats[view.seat].player_id:
+		return false
+	_next_seat_difficulties = AiPlayer.normalize_seat_difficulties(pools)
+	if view.room.phase != Room.Phase.IN_ROUND:
+		_seat_difficulties = _next_seat_difficulties.duplicate(true)
+		_reroll_seat_difficulties(int(view.room.round_number))
 	_publish()
 	return true
 
@@ -336,6 +371,9 @@ func view_for(connection_id: String) -> Dictionary:
 	view.presence = _presence[connection_id].duplicate()
 	view.room.difficulty = _level
 	view.room.next_difficulty = _next_level
+	view.room.seat_difficulties = _seat_difficulties.duplicate(true)
+	view.room.next_seat_difficulties = _next_seat_difficulties.duplicate(true)
+	view.room.resolved_seat_difficulties = _resolved_seat_difficulties.duplicate()
 	view.room.mode = _mode
 	view.room.preparation_remaining_ms = maxi(0, _prepare_at - _now()) if _prepare_at >= 0 else -1
 	view.room.rolling = _roll_valid
@@ -410,6 +448,8 @@ func _refresh() -> void:
 	if _state.phase == "settled": _submitter.complete(_session.last_completed_record())
 	if previous.get("room", {}).get("round_number", -1) != _state.room.round_number:
 		_level = _next_level
+		_seat_difficulties = _next_seat_difficulties.duplicate(true)
+		_reroll_seat_difficulties(int(_state.room.round_number))
 		_wall_offsets = [0.0, 0.0, 0.0, 0.0]
 		_submitter.retry_pending()
 	var new_prompt: bool = previous.is_empty() or previous.room.round_number != _state.room.round_number or previous.prompt_id != _state.prompt_id
@@ -587,7 +627,7 @@ func _pump_actions(now: int) -> void:
 			job = _session.discard_timeout_job(intent, now)
 		var job_level := _level
 		if occupant.ai_id >= 0:
-			job_level = AiPlayer.seat_difficulty(_level, int(occupant.ai_id), _instance)
+			job_level = str(_resolved_seat_difficulties[seat])
 		elif _level == "mixed":
 			job_level = AiPlayer.seat_difficulty(_level, seat, _instance)
 		if not job.is_empty() and _worker.enqueue(job, job_level):
@@ -649,7 +689,11 @@ func export_authority() -> Dictionary:
 		return {}
 	var state := {"mode": _mode, "instance": _instance, "first_dealer": _first_dealer,
 		"discard_ms": _discard_ms, "response_ms": _response_ms, "durations": _durations.duplicate(true),
-		"level": _level, "next_level": _next_level, "ai_delay": _ai_delay, "external": _external,
+		"level": _level, "next_level": _next_level,
+		"seat_difficulties": _seat_difficulties.duplicate(true),
+		"next_seat_difficulties": _next_seat_difficulties.duplicate(true),
+		"resolved_seat_difficulties": _resolved_seat_difficulties.duplicate(),
+		"ai_delay": _ai_delay, "external": _external,
 		"session": _session.export_authority(), "clock": _clock.export_authority(),
 		"dice": _dice.export_authority(), "at_ms": _now(),
 		"styles_by_player": _styles_by_player.duplicate(true), "deal_styles": _deal_styles.duplicate(),
@@ -677,6 +721,20 @@ func restore_authority(state: Dictionary, settings: Dictionary = {}) -> bool:
 	_next_level = str(state.get("next_level", _level))
 	if _level not in AiPlayer.DIFFICULTIES or _next_level not in AiPlayer.DIFFICULTIES:
 		return false
+	var restored_pools = state.get("seat_difficulties", [[], [], [], []])
+	var restored_next_pools = state.get("next_seat_difficulties", restored_pools)
+	if not AiPlayer.valid_seat_difficulties(restored_pools) or not AiPlayer.valid_seat_difficulties(restored_next_pools):
+		return false
+	_seat_difficulties = AiPlayer.normalize_seat_difficulties(restored_pools)
+	_next_seat_difficulties = AiPlayer.normalize_seat_difficulties(restored_next_pools)
+	var raw_resolved = state.get("resolved_seat_difficulties", [])
+	var resolved_valid: bool = raw_resolved is Array and raw_resolved.size() == 4
+	if resolved_valid:
+		for item in raw_resolved:
+			if not item is String or item not in AiPlayer.STYLE_KEYS:
+				resolved_valid = false
+				break
+	_resolved_seat_difficulties = raw_resolved.duplicate() if resolved_valid else []
 	_ai_delay = int(state.get("ai_delay", Pace.AI_WAIT_MS))
 	_external = bool(state.get("external", false))
 	_start_delay_ms = maxi(0, int(state.get("start_delay_ms", 0)))
@@ -736,6 +794,8 @@ func restore_authority(state: Dictionary, settings: Dictionary = {}) -> bool:
 	_submitter.configure(_instance, _mode, record_url, str(settings.get("record_storage", "user://record-outbox-v1")))
 	_session = restored
 	_state = _session.authority_status(_now())
+	if _resolved_seat_difficulties.size() != 4:
+		_reroll_seat_difficulties(int(_state.room.round_number))
 	_closed = false
 	# 不调用 _refresh()：它的 new_prompt 分支会清掉已恢复的 cues/released/时钟起点。
 	# 后续真人 resume() 会以非空 previous 状态走保留分支，仅补发当前提示。

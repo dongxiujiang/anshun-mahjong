@@ -69,11 +69,17 @@ func _difficulty() -> void:
 	for extra_style in ["speed", "defense", "aggressive", "pro", "mixed"]:
 		check(host.set_difficulty("south", view.room.room_instance_id, extra_style), "owner can select style " + extra_style)
 	check(host.set_difficulty("south", view.room.room_instance_id, "high"), "owner restores high queued before handover check")
+	check(not host.set_seat_difficulties("east", view.room.room_instance_id, [["pro"], [], [], []]), "guest seat_difficulties rejected")
+	check(not host.set_seat_difficulties("south", view.room.room_instance_id, [["mixed"], [], [], []]), "seat_difficulties rejects mixed pool")
+	check(not host.set_seat_difficulties("south", view.room.room_instance_id, [["pro", "pro"], [], [], []]), "seat_difficulties rejects duplicate entries")
+	var pools := [["pro"], ["low", "high"], ["speed", "defense", "aggressive"], []]
+	check(host.set_seat_difficulties("south", view.room.room_instance_id, pools), "owner queues per-seat difficulty pools")
+	check(host.view_for("east").room.next_seat_difficulties == pools, "everyone sees queued seat difficulty pools")
 	check(host.view_for("east").room.difficulty=="low" and host.view_for("east").room.next_difficulty=="high", "everyone sees current and pending levels")
 	var state:Dictionary=host.export_authority()
 	var restored:=Host.new();root.add_child(restored)
 	check(restored.restore_authority(state), "authority restore keeps room settings")
-	check(restored._level=="low" and restored._next_level=="high", "handover cannot apply difficulty early")
+	check(restored._level=="low" and restored._next_level=="high" and restored._next_seat_difficulties == pools, "handover cannot apply difficulty or seat pools early")
 	await _close(restored)
 	var deltas:Array[int]=[0,0,0,0]
 	host._session._room.finish_round(1,deltas,1,raw_ms)
@@ -83,16 +89,37 @@ func _difficulty() -> void:
 	host._dice.roll_id+=1
 	check(host._session.start_round(host._dice,_deck(1,5,{},"wan9"),raw_ms,1), "start actual second round")
 	host._refresh()
-	check(host._level=="high" and host.view_for("east").room.difficulty=="high", "pending level takes effect on next round")
+	var r2_view: Dictionary = host.view_for("east")
+	check(host._level=="high" and r2_view.room.difficulty=="high", "pending level takes effect on next round")
+	check(r2_view.room.seat_difficulties == pools, "pending seat pools apply on next round")
+	var r2_res: Array = r2_view.room.resolved_seat_difficulties
+	check(r2_res.size() == 4 and r2_res[0] == "pro" and r2_res[1] in ["low", "high"] and r2_res[2] in ["speed", "defense", "aggressive"] and r2_res[3] == "high", "round resolves fixed, multi-select random, and default seats")
+	# Multi-round re-roll diversity check for multi-select seat
+	var seen_r1 := {}
+	for rno in range(3, 19):
+		host._session._room.finish_round(rno - 1, deltas, 1, raw_ms)
+		host._refresh()
+		host._prepare_at = -1
+		host._session.set_ready("south", true, raw_ms)
+		host._session.set_ready("east", true, raw_ms)
+		host._dice.roll_id += 1
+		host._session.start_round(host._dice, _deck(1, 5, {}, "wan9"), raw_ms, 1)
+		host._refresh()
+		var rr: Array = host.view_for("east").room.resolved_seat_difficulties
+		check(rr[1] in ["low", "high"] and rr[2] in ["speed", "defense", "aggressive"], "each round picks only from seat pool")
+		seen_r1[rr[1]] = true
+	check(seen_r1.size() >= 2, "multi-select seat re-rolls across rounds")
 	await _close(host)
 	var panel:=Settings.new();root.add_child(panel)
 	panel.build(Preferences.new().profile(),false)
-	panel.apply_room({"difficulty":"low","next_difficulty":"high"},false)
-	check(panel._fields.difficulty.disabled and panel.values().difficulty=="high", "guest reads server's pending value and cannot edit")
-	panel.apply_room({"difficulty":"low","next_difficulty":"high"},true)
+	panel.apply_room({"difficulty":"low","next_difficulty":"high","seat_difficulties":[[],[],[],[]],"next_seat_difficulties":pools},false)
+	check(panel._fields.difficulty.disabled and panel.values().difficulty=="high" and panel.values().seat_difficulties == pools, "guest reads server's pending value and seat pools and cannot edit")
+	panel.apply_room({"difficulty":"low","next_difficulty":"high","seat_difficulties":[[],[],[],[]],"next_seat_difficulties":pools},true)
 	panel._fields.difficulty.select(0)
-	panel.apply_room({"difficulty":"low","next_difficulty":"high"},true)
-	check(panel.values().difficulty=="low", "clock publications do not overwrite unsaved owner selection")
+	panel._seat_diff_buttons[0][0].button_pressed = true
+	panel._seat_diff_buttons[0][0].toggled.emit(true)
+	panel.apply_room({"difficulty":"low","next_difficulty":"high","seat_difficulties":[[],[],[],[]],"next_seat_difficulties":pools},true)
+	check(panel.values().difficulty=="low" and panel.values().seat_difficulties[0].has("low"), "clock publications do not overwrite unsaved owner selection or seat pools")
 	await process_frame
 	panel.free()
 
@@ -110,6 +137,12 @@ func _settings_transport() -> void:
 	check(owner.view.seat==1 and guest.view.seat==0 and owner.view.room.owner_player_id=="net-0", "creator keeps south and ownership even when guest connects first")
 	owner.set_difficulty("high")
 	check(await _wait(func():return guest.view.room.get("next_difficulty")=="high"), "difficulty synchronizes through ENet")
+	var net_pools := [[], ["speed", "pro"], [], ["defense"]]
+	owner.set_seat_difficulties(net_pools)
+	check(await _wait(func(): return guest.view.room.get("next_seat_difficulties") == net_pools), "seat_difficulties synchronize through ENet")
+	guest.set_seat_difficulties([["low"], [], [], []])
+	for tick in 10:await process_frame;OS.delay_msec(1)
+	check(owner.view.room.next_seat_difficulties == net_pools, "forged guest seat_difficulties edit rejected")
 	guest.set_difficulty("low")
 	for tick in 20:await process_frame;OS.delay_msec(1)
 	check(owner.view.room.next_difficulty=="high", "forged guest edit cannot overwrite setting")

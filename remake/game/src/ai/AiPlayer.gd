@@ -66,6 +66,87 @@ static func seat_difficulty(room_difficulty: String, seat_or_ai_id: int, room_in
 	return str(pool[posmod(seat_or_ai_id, pool.size())])
 
 
+## 返回当前客户端可用最强人机难度（优先职业级，其次大师级）。
+static func strongest_difficulty() -> String:
+	return "pro" if has_pro_policy() else "high"
+
+
+## 校验四座人机难度多选配置：须为长度为 4 的二维数组，且每座内均为去重后的有效风格代号。
+static func valid_seat_difficulties(raw) -> bool:
+	if not raw is Array or raw.size() != 4:
+		return false
+	for pool in raw:
+		if not pool is Array:
+			return false
+		var seen := {}
+		for item in pool:
+			if not item is String or item not in STYLE_KEYS or seen.has(item):
+				return false
+			seen[item] = true
+	return true
+
+
+## 规范化四座人机难度多选配置：去重并按 STYLE_KEYS 排序。
+static func normalize_seat_difficulties(raw) -> Array:
+	var result := [[], [], [], []]
+	if not raw is Array:
+		return result
+	for seat in mini(4, raw.size()):
+		var pool = raw[seat]
+		if not pool is Array:
+			continue
+		var seen := {}
+		for item in pool:
+			var key := str(item)
+			if key in STYLE_KEYS:
+				seen[key] = true
+		var ordered := []
+		for key in STYLE_KEYS:
+			if seen.has(key):
+				ordered.append(key)
+		result[seat] = ordered
+	return result
+
+
+## 按当局配置解析四座实际使用的人机难度；某座多选（>=2项）时每局从该座候选池随机抽取一项。
+static func resolve_round_seat_difficulties(room_difficulty: String, seat_pools: Array, room_instance_id: String, round_number: int, rng: RandomNumberGenerator = null, ai_ids: Array = []) -> Array:
+	var normalized := normalize_seat_difficulties(seat_pools)
+	var resolved := []
+	for seat in 4:
+		var pool: Array = normalized[seat]
+		if pool.size() == 1:
+			resolved.append(str(pool[0]))
+		elif pool.size() >= 2:
+			var idx := 0
+			if rng != null:
+				idx = rng.randi_range(0, pool.size() - 1)
+			else:
+				var fallback_rng := RandomNumberGenerator.new()
+				fallback_rng.seed = int((room_instance_id + "|" + str(round_number) + "|" + str(seat)).hash())
+				idx = fallback_rng.randi_range(0, pool.size() - 1)
+			resolved.append(str(pool[idx]))
+		else:
+			var fallback_id: int = int(ai_ids[seat]) if ai_ids.size() == 4 and int(ai_ids[seat]) >= 0 else seat
+			resolved.append(seat_difficulty(room_difficulty, fallback_id, room_instance_id))
+	return resolved
+
+
+## 返回座位难度池的简洁中文展示标签。
+static func pool_label(pool: Array, fallback_difficulty: String = "medium", seat_or_ai_id: int = 0, room_instance_id: String = "") -> String:
+	var cleaned := []
+	for item in pool:
+		var key := str(item)
+		if key in STYLE_KEYS and key not in cleaned:
+			cleaned.append(key)
+	if cleaned.is_empty():
+		return display_name(seat_difficulty(fallback_difficulty, seat_or_ai_id, room_instance_id))
+	if cleaned.size() == 1:
+		return display_name(str(cleaned[0]))
+	if cleaned.size() == 2:
+		return "随机(%s/%s)" % [display_name(str(cleaned[0])), display_name(str(cleaned[1]))]
+	return "随机(%d项)" % cleaned.size()
+
+
 ## 线程安全地懒加载大师自学习神经网络权重；权重文件不存在时自动回退传统策略。
 static func master_policy() -> MASTER_POLICY:
 	_master_mutex.lock()

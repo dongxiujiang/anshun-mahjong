@@ -213,10 +213,18 @@ class RoomDirectory:
             raise DirectoryError(400, "房间名应为1至24个可显示字符")
         if not isinstance(number, str) or (number and not NUMBER.fullmatch(number)):
             raise DirectoryError(400, "房间号应为4至8位数字")
-        if not isinstance(options, dict) or set(options) - {"difficulty", "discard_ms", "response_ms"}:
+        if not isinstance(options, dict) or set(options) - {"difficulty", "seat_difficulties", "discard_ms", "response_ms"}:
             raise DirectoryError(400, "房间设置无效")
         if options.get("difficulty", "medium") not in ("low", "medium", "high", "speed", "defense", "aggressive", "pro", "mixed"):
             raise DirectoryError(400, "人机难度无效")
+        if "seat_difficulties" in options:
+            pools = options["seat_difficulties"]
+            valid_styles = ("low", "medium", "speed", "defense", "aggressive", "high", "pro")
+            if not isinstance(pools, list) or len(pools) != 4:
+                raise DirectoryError(400, "分座位人机难度无效")
+            for pool in pools:
+                if not isinstance(pool, list) or len(pool) != len(set(pool)) or any(not isinstance(item, str) or item not in valid_styles for item in pool):
+                    raise DirectoryError(400, "分座位人机难度无效")
         options = dict(options)
         for key in ("discard_ms", "response_ms"):
             if key in options:

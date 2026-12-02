@@ -145,5 +145,26 @@ func _run() -> void:
 	check(results.size() == expected and results.back().is_empty(), "leaving or disabling cancels pending advice without applying it")
 	teacher.queue_free()
 	await process_frame
+	var TableViewScene := preload("res://src/presentation/TableView.gd")
+	var table_view = TableViewScene.new(false)
+	root.add_child(table_view)
+	await process_frame
+	var play_round = new_round(Catalog.values(5))
+	var play_snap: Dictionary = play_round.snapshot_for(1)
+	table_view.apply_view(play_snap)
+	await process_frame
+	var hand_rec_id := int(play_snap.choices.discard_ids[0])
+	table_view.set_hint_tile(hand_rec_id)
+	check(table_view._hint_arrow.visible, "recommendation arrow shows above playable own hand tile")
+	table_view.set_hint_tile(-1)
+	check(not table_view._hint_arrow.visible, "recommendation arrow hides when hint cleared")
+	table_view.set_hint_tile(hand_rec_id)
+	var settled_snap := play_snap.duplicate(true)
+	settled_snap.phase = "settled"
+	table_view.apply_view(settled_snap)
+	check(not table_view._hint_arrow.visible, "recommendation arrow hides on settled round")
+	table_view.queue_free()
+	await process_frame
+	check(Ai.strongest_difficulty() == ("pro" if Ai.has_pro_policy() else "high"), "strongest_difficulty selects top available AI tier")
 	print("AI teaching: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

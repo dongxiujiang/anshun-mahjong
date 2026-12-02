@@ -23,6 +23,13 @@ func _initialize() -> void:
 	_check(settings.update({"nickname": "晚风1", "difficulty": "high", "suit_order": ["tong", "tiao", "wan"], "draw_style": "random", "novice": true}))
 	for style in ["speed", "defense", "aggressive", "pro", "mixed"]:
 		_check(settings.update({"difficulty": style}) and Settings.new(path).profile().difficulty == style)
+	_check(settings.profile().seat_difficulties == [[], [], [], []])
+	var custom_pools := [["low", "pro"], [], ["defense"], ["medium", "speed", "high"]]
+	_check(settings.update({"seat_difficulties": custom_pools}) and Settings.new(path).profile().seat_difficulties == custom_pools)
+	_check(not settings.update({"seat_difficulties": [["bad"], [], [], []]}))
+	_check(not settings.update({"seat_difficulties": [["mixed"], [], [], []]}))
+	_check(not settings.update({"seat_difficulties": [["pro", "pro"], [], [], []]}))
+	_check(not settings.update({"seat_difficulties": [[], []]}))
 	_check(settings.update({"difficulty": "high"}))
 	_check(not settings.profile_complete() and not settings.save_profile("错误!", 5))
 	var ticket := {"room_instance_id": "room-instance", "room_number": "0042", "address": "127.0.0.1",

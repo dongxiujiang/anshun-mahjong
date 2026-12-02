@@ -1066,7 +1066,11 @@ func _profile() -> Dictionary:
 
 
 func _host_settings(profile: Dictionary) -> Dictionary:
-	var settings := {"difficulty": profile.difficulty, "external_presentation": true}
+	var settings := {
+		"difficulty": profile.difficulty,
+		"seat_difficulties": profile.get("seat_difficulties", [[], [], [], []]),
+		"external_presentation": true,
+	}
 	var directory := str(profile.directory_url).strip_edges().trim_suffix("/")
 	if not directory.is_empty():
 		settings.record_url = directory + "/v1/records"
@@ -1636,7 +1640,8 @@ func _refresh_hud() -> void:
 		var rows: Array = round_view.get("players", [])
 		var seat_ready := rows.size() == 4 and bool(rows[seat].ready)
 		if int(member.ai_id) >= 0:
-			var bot_style := AiPlayer.seat_difficulty(str(room.get("difficulty", "medium")), int(member.ai_id), str(room.get("room_instance_id", "")))
+			var resolved_bots: Array = room.get("resolved_seat_difficulties", [])
+			var bot_style: String = str(resolved_bots[seat]) if resolved_bots.size() == 4 else AiPlayer.seat_difficulty(str(room.get("difficulty", "medium")), int(member.ai_id), str(room.get("room_instance_id", "")))
 			flags.append(AiPlayer.display_name(bot_style))
 		elif member.get("away", not member.connected):
 			flags.append("暂离")
@@ -1763,6 +1768,8 @@ func _toggle_teaching() -> void:
 	else:
 		_teaching.cancel()
 		_teaching_status.text = ""
+		if is_instance_valid(_table):
+			_table.set_hint_tile(-1)
 
 
 func _request_teaching() -> void:
@@ -1771,10 +1778,12 @@ func _request_teaching() -> void:
 	if _choices().is_empty():
 		_teaching.cancel()
 		_teaching_status.text = "等待你的操作"
+		if is_instance_valid(_table):
+			_table.set_hint_tile(-1)
 		return
 	var coach_view := _view
-	var coach_level := "pro" if AiPlayer.has_pro_policy() else "high" if AiPlayer.has_master_policy() else ""
-	if not coach_level.is_empty() and str(_view.get("room", {}).get("difficulty", "")) != coach_level:
+	var coach_level := AiPlayer.strongest_difficulty()
+	if str(_view.get("room", {}).get("difficulty", "")) != coach_level:
 		coach_view = _view.duplicate(false)
 		var room_copy: Dictionary = _view.room.duplicate(false)
 		room_copy["difficulty"] = coach_level
@@ -1793,12 +1802,16 @@ func _receive_teaching(result: Dictionary) -> void:
 			_table.set_hint_tile(-1)
 		return
 	if _view.is_empty() or result.room_instance_id != _view.room.room_instance_id or int(result.round_number) != int(_view.room.round_number) or int(result.prompt_id) != int(_round_projection.get("prompt_id", -1)):
+		if is_instance_valid(_table):
+			_table.set_hint_tile(-1)
 		return
 	var display_text := str(result.get("coach_summary", result.message))
 	_teaching_status.text = display_text
 	if is_instance_valid(_table):
+		var rec_action := str(result.get("action", ""))
 		var rec_id := int(result.get("tile_id", -1))
-		_table.set_hint_tile(rec_id if str(result.get("action", "")) in ["discard", "ready", "concealed_kong", "add_kong"] else -1)
+		var playable: bool = rec_id >= 0 and rec_action in ["discard", "ready", "concealed_kong", "add_kong"] and _choices().get(rec_action + "_ids", []).has(rec_id)
+		_table.set_hint_tile(rec_id if playable else -1)
 	if is_instance_valid(_ting_overlay) and not display_text.is_empty():
 		var coach_mode := str(result.get("coach_mode", ""))
 		var prefix := "职业参谋：" if coach_mode == "pro" else "大师参谋：" if coach_mode == "master" else "参谋建议："
@@ -2264,6 +2277,8 @@ func _submit_action(action: String, tile_id: int, confirmed_swipe: bool = false)
 		return
 	if not review_snapshot.is_empty():
 		_coach_tracker.record_submission(review_snapshot, action, tile_id)
+	if is_instance_valid(_table):
+		_table.set_hint_tile(-1)
 	if _tile_action.is_empty():
 		_show_table_notice()
 	else:

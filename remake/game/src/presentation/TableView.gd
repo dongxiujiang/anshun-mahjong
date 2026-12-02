@@ -80,6 +80,8 @@ var _selectable := {}
 var _hand_slots := {}
 var _discard_marker := MeshInstance3D.new()
 var _discard_marker_glow: MeshInstance3D
+var _hint_arrow := Node3D.new()
+var _hint_arrow_time := 0.0
 var _felt_obstacles: Array[MeshInstance3D] = []
 var _pending_prompt := -1
 var _prompt_motions := {}
@@ -155,7 +157,8 @@ func _ready() -> void:
 
 func _sync_process_state() -> void:
 	var marker_anim := _discard_marker.visible and bool(MotionConfig.value("fx", "discard_marker_bob", false, quality))
-	set_process(is_visible_in_tree() and (marker_anim or _shake_amount > 0.001 or _drag_follow_smoothing > 0.0))
+	var arrow_anim := _hint_arrow.visible and _hint_tile_id >= 0
+	set_process(is_visible_in_tree() and (marker_anim or arrow_anim or _shake_amount > 0.001 or _drag_follow_smoothing > 0.0))
 
 func _build_table() -> void:
 	MaterialPalette.build_surface(self)
@@ -218,7 +221,66 @@ func _build_table() -> void:
 	_felt_obstacles.append(_discard_marker)
 	_discard_marker_glow = glow
 	_discard_marker_glow.visible = bool(MotionConfig.value("fx", "discard_marker_bob", false, quality))
+	_build_hint_arrow()
 	_ensure_ripple_pool()
+
+func _build_hint_arrow() -> void:
+	var arrow_mat := StandardMaterial3D.new()
+	arrow_mat.albedo_color = Color("#ffe56b")
+	arrow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arrow_mat.emission_enabled = true
+	arrow_mat.emission = Color("#ffb624")
+	arrow_mat.emission_energy_multiplier = 1.05
+
+	var head := MeshInstance3D.new()
+	var head_mesh := CylinderMesh.new()
+	head_mesh.top_radius = 0.22
+	head_mesh.bottom_radius = 0.0
+	head_mesh.height = 0.32
+	head_mesh.radial_segments = 16
+	head_mesh.material = arrow_mat
+	head.mesh = head_mesh
+	head.position.y = 0.16
+	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hint_arrow.add_child(head)
+
+	var shaft := MeshInstance3D.new()
+	var shaft_mesh := CylinderMesh.new()
+	shaft_mesh.top_radius = 0.07
+	shaft_mesh.bottom_radius = 0.07
+	shaft_mesh.height = 0.34
+	shaft_mesh.radial_segments = 12
+	shaft_mesh.material = arrow_mat
+	shaft.mesh = shaft_mesh
+	shaft.position.y = 0.44
+	shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hint_arrow.add_child(shaft)
+
+	var glow := MeshInstance3D.new()
+	var glow_mesh := QuadMesh.new()
+	glow_mesh.size = Vector2(0.84, 0.84)
+	glow.mesh = glow_mesh
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color(1.0, 0.85, 0.28, 0.45), Color(1.0, 0.65, 0.08, 0.0)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.width = 32
+	tex.height = 32
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_texture = tex
+	glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	glow.material_override = glow_mat
+	glow.position.y = 0.28
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hint_arrow.add_child(glow)
+
+	_hint_arrow.visible = false
+	add_child(_hint_arrow)
 
 func apply_theme(table_theme_id: String, tile_back_id: String = "") -> void:
 	MaterialPalette.apply_theme(self, table_theme_id, tile_back_id)
@@ -312,7 +374,10 @@ func set_hint_tile(tile_id: int) -> void:
 	var ids := {tile_id: true} if tile_id >= 0 else {}
 	if _hint_tile_ids != ids or previous != tile_id:
 		_hint_tile_ids = ids
+		_hint_arrow_time = 0.0
 		_refresh_tile_highlights()
+	_update_hint_arrow()
+	_sync_process_state()
 
 func set_hint_tiles(tile_ids: Array) -> void:
 	var ids := {}
@@ -322,7 +387,42 @@ func set_hint_tiles(tile_ids: Array) -> void:
 	_hint_tile_id = int(tile_ids[0]) if tile_ids.size() == 1 else -1
 	if _hint_tile_ids != ids:
 		_hint_tile_ids = ids
+		_hint_arrow_time = 0.0
 		_refresh_tile_highlights()
+	_update_hint_arrow()
+	_sync_process_state()
+
+func _update_hint_arrow(bob_y: float = 0.0) -> void:
+	if _hint_tile_id < 0 or not tiles.has(_hint_tile_id):
+		_hint_arrow.visible = false
+		return
+	var tile_node: MeshInstance3D = tiles[_hint_tile_id]
+	if not is_instance_valid(tile_node) or str(tile_node.get_meta("zone", "")) != "hand" or int(tile_node.get_meta("seat", -1)) != viewer or str(view.get("phase", "")) == "settled":
+		_hint_arrow.visible = false
+		return
+	var in_tree := is_inside_tree() and tile_node.is_inside_tree() and camera.is_inside_tree()
+	var tile_xform := tile_node.global_transform if in_tree else tile_node.transform
+	var cam_basis := camera.global_basis if in_tree else camera.transform.basis
+	var cam_up := cam_basis.y.normalized()
+	var box := tile_node.get_aabb()
+	var center := Vector3.ZERO
+	var pts: Array[Vector3] = []
+	for c in 8:
+		var pt := tile_xform * box.get_endpoint(c)
+		pts.append(pt)
+		center += pt
+	center /= 8.0
+	var max_up := -INF
+	for pt in pts:
+		max_up = maxf(max_up, (pt - center).dot(cam_up))
+	var target_pos := center + cam_up * (max_up + 0.14 + bob_y) + cam_basis.z.normalized() * 0.08
+	_hint_arrow.visible = true
+	if in_tree:
+		_hint_arrow.global_position = target_pos
+		_hint_arrow.global_basis = cam_basis
+	else:
+		_hint_arrow.position = target_pos
+		_hint_arrow.transform.basis = cam_basis
 
 func set_chicken_highlights(tile_ids: Array) -> void:
 	_chicken_highlight_ids.clear()
@@ -366,6 +466,9 @@ func _process(delta: float) -> void:
 		_marker_time += delta
 		_discard_marker.position = _marker_origin + Vector3.UP * sin(_marker_time * 3.6) * 0.09
 		_discard_marker.rotation.y = _marker_time * 1.35
+	if _hint_arrow.visible:
+		_hint_arrow_time += delta
+		_update_hint_arrow(sin(_hint_arrow_time * 4.8) * 0.07)
 	if _shake_amount > 0.001:
 		_shake_time += delta
 		var decay := exp(-_shake_time * 22.0)
@@ -794,6 +897,8 @@ func _render(animate: bool, reveal_hands: bool = false) -> void:
 		if not _badge_seen.has(key):
 			_badges[key].queue_free(); _badges.erase(key)
 	_refresh_tile_highlights()
+	_update_hint_arrow()
+	_sync_process_state()
 	_update_hand_stability()
 	if _pending_prompt >= 0:
 		_check_presentation.call_deferred()

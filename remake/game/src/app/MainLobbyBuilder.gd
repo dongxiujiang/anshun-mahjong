@@ -412,13 +412,24 @@ static func refresh_room(app) -> void:
 	var in_round: bool = room.get("rolling", false) or int(room.phase) == app.Room.Phase.IN_ROUND
 	app._room_result_button.visible = not in_round and not app._view.get("settlement", {}).is_empty()
 	var dealer = int(room.get("next_dealer_seat", -1))
+	var next_diff := str(room.get("next_difficulty", room.get("difficulty", "medium")))
+	var next_pools: Array = room.get("next_seat_difficulties", room.get("seat_difficulties", [[], [], [], []]))
+	var resolved_pools: Array = room.get("resolved_seat_difficulties", [])
 	for seat in 4:
 		var member: Dictionary = room.seats[seat]
 		var occupied = int(member.ai_id) < 0
 		var badge = "可换入" if not occupied else ("暂离" if member.get("away", not member.connected) else ("已准备" if member.ready else "未准备"))
 		if seat == mine:
 			badge = "我 · " + badge
-		var owner: String = member.nickname if occupied else ("人机 · " + AiPlayer.display_name(AiPlayer.seat_difficulty(str(room.get("difficulty", "medium")), int(member.ai_id), str(room.get("room_instance_id", "")))))
+		var owner := str(member.nickname)
+		if not occupied:
+			var bot_label := ""
+			if in_round and resolved_pools.size() == 4:
+				bot_label = AiPlayer.display_name(str(resolved_pools[seat]))
+			else:
+				var seat_pool: Array = next_pools[seat] if next_pools is Array and next_pools.size() == 4 and next_pools[seat] is Array else []
+				bot_label = AiPlayer.pool_label(seat_pool, next_diff, int(member.ai_id), str(room.get("room_instance_id", "")))
+			owner = "人机 · " + bot_label
 		var dealer_text = " · 庄" if seat == dealer else ""
 		var button = app._seat_choices[seat]
 		button.text = "%s家  %s%s\n%d 分 · %s" % [WINDS[seat], owner, dealer_text, int(member.score), badge]
@@ -495,9 +506,13 @@ static func build_settings(app) -> void:
 			personal["quality_manual"] = true
 		if not app._view.is_empty():
 			personal.erase("difficulty")
-			if app._can_edit_room_settings() and not app._client.set_difficulty(values.difficulty):
-				settings_view.show_error("房间设置未能发送，请确认连接后重试。")
-				return
+			personal.erase("seat_difficulties")
+			if app._can_edit_room_settings():
+				var ok_diff: bool = app._client.set_difficulty(values.difficulty)
+				var ok_seats: bool = app._client.set_seat_difficulties(values.get("seat_difficulties", [[], [], [], []]))
+				if not ok_diff or not ok_seats:
+					settings_view.show_error("房间设置未能发送，请确认连接后重试。")
+					return
 		if not app._settings.update(personal):
 			settings_view.show_error("保存失败，请重试。")
 			return
@@ -508,6 +523,7 @@ static func build_settings(app) -> void:
 		app._teaching_button.text="关闭教打" if app._teaching_enabled else "开启教打"
 		if not app._teaching_enabled:
 			if is_instance_valid(app._teaching):app._teaching.cancel()
+			if is_instance_valid(app._table):app._table.set_hint_tile(-1)
 			app._teaching_status.text=""
 		app._apply_sound(app._settings.profile())
 		app._apply_quality(values.quality)
