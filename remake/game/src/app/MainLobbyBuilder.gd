@@ -10,6 +10,7 @@ const MotionConfig := preload("res://src/presentation/MotionConfig.gd")
 const TurnClockView := preload("res://src/app/TurnClockView.gd")
 const SettlementView := preload("res://src/app/SettlementView.gd")
 const RoomBrowser := preload("res://src/app/RoomBrowser.gd")
+const AiPlayer := preload("res://src/ai/AiPlayer.gd")
 const WINDS := ["东", "南", "西", "北"]
 const MODE_NAMES := {"solo": "单机", "online": "在线"}
 
@@ -417,7 +418,7 @@ static func refresh_room(app) -> void:
 		var badge = "可换入" if not occupied else ("暂离" if member.get("away", not member.connected) else ("已准备" if member.ready else "未准备"))
 		if seat == mine:
 			badge = "我 · " + badge
-		var owner: String = member.nickname if occupied else "人机"
+		var owner: String = member.nickname if occupied else ("人机 · " + AiPlayer.display_name(AiPlayer.seat_difficulty(str(room.get("difficulty", "medium")), int(member.ai_id), str(room.get("room_instance_id", "")))))
 		var dealer_text = " · 庄" if seat == dealer else ""
 		var button = app._seat_choices[seat]
 		button.text = "%s家  %s%s\n%d 分 · %s" % [WINDS[seat], owner, dealer_text, int(member.score), badge]

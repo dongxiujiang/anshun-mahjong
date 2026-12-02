@@ -5,6 +5,7 @@ const Catalog := preload("res://src/domain/TileCatalog.gd")
 const VoicePacks := preload("res://src/audio/VoicePacks.gd")
 const TableTheme := preload("res://src/presentation/TableTheme.gd")
 const MotionConfig := preload("res://src/presentation/MotionConfig.gd")
+const AiPlayer := preload("res://src/ai/AiPlayer.gd")
 const DEFAULTS := {
 	"nickname": "牌友",
 	"avatar": 1,
@@ -156,7 +157,7 @@ static func _valid(key: String, value) -> bool:
 		"voice_pack":
 			return value is String and VoicePacks.ORDER.has(value)
 		"difficulty":
-			return value in ["low", "medium", "high"]
+			return value is String and value in AiPlayer.DIFFICULTIES
 		"quality":
 			return MotionConfig.QUALITY_LABELS.has(value)
 		"directory_url", "update_manifest_url":

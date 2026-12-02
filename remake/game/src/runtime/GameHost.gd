@@ -16,6 +16,7 @@ const Catalog = preload("res://src/domain/TileCatalog.gd")
 const Wall = preload("res://src/domain/Wall.gd")
 const Submitter = preload("res://src/runtime/RecordSubmitter.gd")
 const OpeningDeal = preload("res://src/presentation/OpeningDeal.gd")
+const AiPlayer = preload("res://src/ai/AiPlayer.gd")
 const ANIMATION_WAIT_MS := 10000
 
 var clock_msec: Callable = Time.get_ticks_msec
@@ -69,7 +70,7 @@ func configure(room_number: String, mode: String, first_dealer: int, settings: D
 	_ai_delay = int(settings.get("ai_delay_ms", Pace.AI_WAIT_MS))
 	_discard_ms = int(settings.get("discard_ms", Clock.DISCARD_MS))
 	_response_ms = int(settings.get("response_ms", Clock.RESPONSE_MS))
-	if _level not in ["low", "medium", "high"] or _ai_delay < 0 or _discard_ms <= 0 or _response_ms <= 0:
+	if _level not in AiPlayer.DIFFICULTIES or _ai_delay < 0 or _discard_ms <= 0 or _response_ms <= 0:
 		return false
 	_external = settings.get("external_presentation", mode != "solo")
 	var durations: Dictionary = settings.get("presentation_ms", {})
@@ -211,7 +212,7 @@ func set_auto_play(connection_id: String, instance: String, number: int, enabled
 	return change >= 0
 
 func set_difficulty(connection_id: String, instance: String, level: String) -> bool:
-	if _closed or instance != _instance or level not in ["low", "medium", "high"]:
+	if _closed or instance != _instance or level not in AiPlayer.DIFFICULTIES:
 		return false
 	var view := _session.view_for(connection_id, _now())
 	if view.is_empty() or view.room.owner_player_id != view.room.seats[view.seat].player_id:
@@ -584,7 +585,12 @@ func _pump_actions(now: int) -> void:
 			job = _session.ai_job(seat, now)
 		elif late:
 			job = _session.discard_timeout_job(intent, now)
-		if not job.is_empty() and _worker.enqueue(job, _level):
+		var job_level := _level
+		if occupant.ai_id >= 0:
+			job_level = AiPlayer.seat_difficulty(_level, int(occupant.ai_id), _instance)
+		elif _level == "mixed":
+			job_level = AiPlayer.seat_difficulty(_level, seat, _instance)
+		if not job.is_empty() and _worker.enqueue(job, job_level):
 			_submitted_jobs[seat] = "animation_timeout" if job.has("animation_nonce") else ("auto_play" if occupant.auto_play and not late else "other")
 	for work in _worker.poll():
 		_decisions[work.job.seat] = work
@@ -669,7 +675,7 @@ func restore_authority(state: Dictionary, settings: Dictionary = {}) -> bool:
 	_response_ms = int(state.get("response_ms", Clock.RESPONSE_MS))
 	_level = str(state.get("level", "medium"))
 	_next_level = str(state.get("next_level", _level))
-	if _level not in ["low", "medium", "high"] or _next_level not in ["low", "medium", "high"]:
+	if _level not in AiPlayer.DIFFICULTIES or _next_level not in AiPlayer.DIFFICULTIES:
 		return false
 	_ai_delay = int(state.get("ai_delay", Pace.AI_WAIT_MS))
 	_external = bool(state.get("external", false))

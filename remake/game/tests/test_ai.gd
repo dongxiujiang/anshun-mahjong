@@ -16,6 +16,10 @@ func _initialize() -> void:
 	_play_round(4, "low", moves)
 	_play_round(8, "medium", moves)
 	_play_round(12, "high", moves)
+	_play_round(15, "speed", moves)
+	_play_round(19, "defense", moves)
+	_play_round(23, "aggressive", moves)
+	_play_round(27, "mixed", moves)
 	_play_round(5, "low", moves)
 	_play_round(9, "low", moves)
 	for action in ["discard", "ready", "pong", "kong", "concealed_kong", "add_kong", "pass", "win", "self_win"]:
@@ -60,6 +64,18 @@ func _difficulty() -> void:
 		check(medium == high, "fallback high matches medium when master weights are absent")
 	for unsupported in ["", "b18", "Medium"]:
 		check(Ai.decide(view, unsupported).is_empty(), "unsupported difficulty %s does not select an implicit tier" % unsupported)
+	var style_decisions := {}
+	for style in ["low", "medium", "speed", "defense", "aggressive", "high", "mixed"]:
+		var move := Ai.decide(view, style)
+		check(_legal(view, move), "personality %s returns a legal move" % style)
+		style_decisions[style] = move
+	var mixed_room_styles := {}
+	for s in 4:
+		var resolved := Ai.seat_difficulty("mixed", s, "room-mixed-check")
+		check(resolved in Ai.STYLE_KEYS, "mixed resolves seat %d to valid style %s" % [s, resolved])
+		mixed_room_styles[resolved] = true
+	check(mixed_room_styles.size() == 4, "mixed assigns 4 distinct personalities across seats in one room")
+	check(Ai.seat_difficulty("mixed", 2, "room-mixed-check") == Ai.seat_difficulty("mixed", 2, "room-mixed-check"), "mixed style assignment is deterministic per room and seat")
 
 func _hidden_wall_and_hands() -> void:
 	var deck := Catalog.values(3)

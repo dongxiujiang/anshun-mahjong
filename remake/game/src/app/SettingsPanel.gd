@@ -3,6 +3,7 @@ extends VBoxContainer
 const UI := preload("res://src/app/AppTheme.gd")
 const VoicePacks := preload("res://src/audio/VoicePacks.gd")
 const TableTheme := preload("res://src/presentation/TableTheme.gd")
+const AiPlayer := preload("res://src/ai/AiPlayer.gd")
 const SUIT_ORDERS := [
 	["wan", "tiao", "tong"], ["wan", "tong", "tiao"], ["tiao", "wan", "tong"],
 	["tiao", "tong", "wan"], ["tong", "wan", "tiao"], ["tong", "tiao", "wan"],
@@ -76,8 +77,8 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	_option(play_fields, "花色顺序", "suit_order", ["万 · 条 · 筒", "万 · 筒 · 条", "条 · 万 · 筒", "条 · 筒 · 万", "筒 · 万 · 条", "筒 · 条 · 万"], SUIT_ORDERS, profile.suit_order)
 	_option(play_fields, "理牌优先", "hand_priority", ["多张优先", "大牌优先"], ["multiple", "pattern"], profile.hand_priority)
 	_toggle(play_fields, "新手排法", "novice", profile.novice)
-	_option(play_fields, "人机难度", "difficulty", ["低", "中", "高"], ["low", "medium", "high"], profile.difficulty)
-	_difficulty_hint = UI.label("人机难度：新建牌局时生效", 12, UI.MUTED)
+	_option(play_fields, "人机风格", "difficulty", AiPlayer.option_labels(), AiPlayer.OPTION_ORDER, profile.difficulty)
+	_difficulty_hint = UI.label("人机风格：新建牌局时生效", 12, UI.MUTED)
 	play_fields.get_parent().add_child(_difficulty_hint)
 
 	# 页签 2：声音（仅包含音频与语音控制，双栏分组清爽排布）

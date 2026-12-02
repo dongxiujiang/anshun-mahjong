@@ -1635,7 +1635,10 @@ func _refresh_hud() -> void:
 		var flags := PackedStringArray()
 		var rows: Array = round_view.get("players", [])
 		var seat_ready := rows.size() == 4 and bool(rows[seat].ready)
-		if int(member.ai_id) < 0 and member.get("away", not member.connected):
+		if int(member.ai_id) >= 0:
+			var bot_style := AiPlayer.seat_difficulty(str(room.get("difficulty", "medium")), int(member.ai_id), str(room.get("room_instance_id", "")))
+			flags.append(AiPlayer.display_name(bot_style))
+		elif member.get("away", not member.connected):
 			flags.append("暂离")
 		var context := {"room_instance_id": room.room_instance_id, "seat": seat, "player_id": member.player_id}
 		var interactive := _mode != "solo" and not VoiceController.remote_player_id(member).is_empty()
