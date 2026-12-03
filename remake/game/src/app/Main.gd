@@ -23,6 +23,11 @@ const TingAssistantOverlay := preload("res://src/app/TingAssistantOverlay.gd")
 const StatusTelemetryBar := preload("res://src/app/StatusTelemetryBar.gd")
 const PlayerProgress := preload("res://src/app/PlayerProgress.gd")
 const CareerPanel := preload("res://src/app/CareerPanel.gd")
+const TutorialProgress := preload("res://src/tutorial/TutorialProgress.gd")
+const TutorialStages := preload("res://src/tutorial/TutorialStages.gd")
+const TutorialSession := preload("res://src/tutorial/TutorialSession.gd")
+const TutorialPanel := preload("res://src/app/TutorialPanel.gd")
+const TutorialPlayOverlay := preload("res://src/app/TutorialPlayOverlay.gd")
 const TitleTile := preload("res://src/app/TitleTile.gd")
 const Seats := preload("res://src/domain/Seats.gd")
 const TurnClockView := preload("res://src/app/TurnClockView.gd")
@@ -76,6 +81,14 @@ var _table: TableView
 var _dice: Dice
 var _settings: Preferences
 var _progress: PlayerProgress
+var _tutorial_progress: TutorialProgress
+var _tutorial_session: TutorialSession
+var _tutorial_overlay: TutorialPlayOverlay
+var _tutorial_panel: TutorialPanel
+var _tutorial_stage_id := ""
+var _tutorial_hint_ids: Array[int] = []
+var _before_tutorial := "connect"
+var _lobby_tutorial_button: Button
 var _before_career := "connect"
 var _before_profile := "connect"
 var _last_back_ms := 0
@@ -91,7 +104,7 @@ var _menu_pages := {}
 var _transient_frame: CenterContainer
 var _lobby_identity: Button
 const MENU_FIELDS := ["_page_key", "_page_controls", "_page_panel", "_page_content", "_page_width", "_status", "_profile_setup"]
-const LOBBY_FIELDS := ["_online_count", "_online_results", "_online_options", "_online_name", "_online_filter", "_room_number", "_directory_url", "_discard_seconds", "_response_seconds", "_lobby_update_button", "_lobby_identity"]
+const LOBBY_FIELDS := ["_online_count", "_online_results", "_online_options", "_online_name", "_online_filter", "_room_number", "_directory_url", "_discard_seconds", "_response_seconds", "_lobby_update_button", "_lobby_identity", "_lobby_tutorial_button"]
 const ROOM_FIELDS := ["_room_name", "_seat_choices", "_ready_button", "_room_result_button"]
 var _room_result_button: Button
 var _modal_page_key:=""
@@ -229,6 +242,8 @@ func _ready() -> void:
 		_settings = Preferences.new()
 	if _progress == null:
 		_progress = PlayerProgress.new(_settings._path.get_base_dir().path_join("dongxiu-career-v1.cfg"))
+	if _tutorial_progress == null:
+		_tutorial_progress = TutorialProgress.new(_settings._path.get_base_dir().path_join("dongxiu-tutorial-v1.cfg"))
 	_transition = TableTransition.new()
 	add_child(_transition)
 	_transition.finished.connect(_transition_finished)
@@ -277,6 +292,11 @@ func _ready() -> void:
 	_ting_overlay = TingAssistantOverlay.new()
 	_safe.add_child(_ting_overlay)
 	_ting_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tutorial_overlay = TutorialPlayOverlay.new()
+	_safe.add_child(_tutorial_overlay)
+	_tutorial_overlay.replay_requested.connect(_replay_tutorial_stage)
+	_tutorial_overlay.next_stage_requested.connect(_start_tutorial_stage)
+	_tutorial_overlay.exit_to_map_requested.connect(_exit_tutorial_to_map)
 	_telemetry_bar = StatusTelemetryBar.new()
 	_safe.add_child(_telemetry_bar)
 	_foreground_shade = ReconnectOverlay.new()
@@ -597,6 +617,11 @@ func _show(screen: String) -> void:
 		_on_discard_drag_state_changed(false, false)
 		if is_instance_valid(_auto_play_banner):
 			_auto_play_banner.hide()
+		if is_instance_valid(_tutorial_overlay):
+			_tutorial_overlay.hide()
+	else:
+		if is_instance_valid(_tutorial_overlay):
+			_tutorial_overlay.visible = (_mode == "tutorial")
 	_page_key = ""
 	_page_controls.clear()
 	_page_panel = null
@@ -702,12 +727,14 @@ func _show(screen: String) -> void:
 			_build_settings()
 		"career":
 			_build_career()
+		"tutorial":
+			_build_tutorial()
 		"room":
 			_table.prewarm_visuals()
 			_build_room()
 		"settlement":
 			_build_settlement()
-	if screen in ["home", "connect", "room", "career", "profile_setup", "profile_edit", "settings"]:
+	if screen in ["home", "connect", "room", "career", "tutorial", "profile_setup", "profile_edit", "settings"]:
 		if screen == "settings":
 			_settings_shade = ColorRect.new()
 			_settings_shade.color = Color.BLACK
@@ -947,6 +974,13 @@ func _open_career() -> void:
 	_before_career = _screen if _screen in ["home", "connect"] else "connect"
 	_show("career")
 
+
+func _open_tutorial() -> void:
+	_before_tutorial = _screen if _screen in ["home", "connect"] else "connect"
+	_tutorial_stage_id = ""
+	_show("tutorial")
+
+
 func _open_profile_from_lobby() -> void:
 	_stop_room_recovery()
 	_before_settings = "connect"
@@ -955,6 +989,10 @@ func _open_profile_from_lobby() -> void:
 
 func _build_career() -> void:
 	MainLobbyBuilder.build_career(self)
+
+
+func _build_tutorial() -> void:
+	MainLobbyBuilder.build_tutorial(self)
 
 func _choose_mode(mode: String) -> void:
 	if mode not in ["solo", "online"]: return
@@ -1268,6 +1306,7 @@ func _go_back() -> void:
 				_show(_before_profile)
 		"settings": _close_settings()
 		"career": _show(_before_career)
+		"tutorial": _show(_before_tutorial)
 		"settlement":
 			if _settlement_peeking:
 				_toggle_settlement_peek()
@@ -1293,6 +1332,9 @@ func _go_back() -> void:
 
 
 func _request_leave() -> void:
+	if _mode == "tutorial":
+		_exit_tutorial_to_map()
+		return
 	if is_instance_valid(_leave_overlay):
 		return
 	_cancel_identity_presses()
@@ -1443,7 +1485,7 @@ func _view_changed(view: Dictionary) -> void:
 		_refresh_smart_assist()
 		if not was_waiting and not prev_round.is_empty():
 			_trigger_action_fx(prev_round, round_view)
-		if won_now:
+		if won_now and _mode != "tutorial":
 			var finish_key := str(view.room.room_instance_id) + "/" + str(view.room.round_number)
 			var round_result: Dictionary = round_view.get("result", {})
 			_start_flip_reveal(finish_key, round_result)
@@ -1452,7 +1494,7 @@ func _view_changed(view: Dictionary) -> void:
 	if _sort_wait_ack and not _choices().get("actions",[]).has("self_win"):
 		_sort_wait_ack = false
 		if _screen == "play" and (int(_round_projection.get("prompt_id",-1)) == _sort_decline_prompt or _sort_decline_ready): _start_sort()
-	if _screen == "play":
+	if _screen == "play" and _mode != "tutorial":
 		_request_teaching()
 	_sync_settings_operation()
 	if entering_room: _start_seating()
@@ -1586,7 +1628,7 @@ func _refresh_hud() -> void:
 	var active_round := phase in ["dealt", "turn", "response", "ready_draw"]
 	var auto_on := auto_play and active_round
 	_auto_play_button.text = "取消代打" if auto_play else "AI代打"
-	_auto_play_button.disabled = not active_round
+	_auto_play_button.disabled = (not active_round) or (_mode == "tutorial")
 	if is_instance_valid(_auto_play_banner):
 		var banner := _auto_play_banner
 		# The passive face finishes fading after the live shortcut has left the HUD.
@@ -1646,7 +1688,7 @@ func _refresh_hud() -> void:
 		elif member.get("away", not member.connected):
 			flags.append("暂离")
 		var context := {"room_instance_id": room.room_instance_id, "seat": seat, "player_id": member.player_id}
-		var interactive := _mode != "solo" and not VoiceController.remote_player_id(member).is_empty()
+		var interactive := (_mode not in ["solo", "tutorial"]) and not VoiceController.remote_player_id(member).is_empty()
 		_identities[position].show_player(member, flags, seat == turn and phase == "turn", context, interactive)
 		_identities[position].set_role_seals(seat == dealer, seat_ready)
 		_identities[position].tooltip_text = "点击名字或分数开关麦克风" if seat == mine else "点击名字或分数切换收听/静音"
@@ -1654,7 +1696,7 @@ func _refresh_hud() -> void:
 	var remaining := int(_clock.get("remaining_ms", -1))
 	_timer.text = str(int(ceilf(remaining / 1000.0))) if remaining >= 0 else ""
 	_timer.modulate = Color("#ffd0c1") if _clock.get("reminder", false) else Color.WHITE
-	var clock_suppressed := _auto_play_active() or _waiting_for_foreground() or is_instance_valid(_leave_overlay) or _transition.active
+	var clock_suppressed := (_mode == "tutorial") or _auto_play_active() or _waiting_for_foreground() or is_instance_valid(_leave_overlay) or _transition.active
 	_clock_face.show_clock(_clock, round_view, mine, clock_suppressed)
 	_refresh_actions()
 	_show_table_notice()
@@ -1674,7 +1716,7 @@ func _toggle_auto_play() -> void:
 
 
 func _toggle_microphone() -> void:
-	if _screen != "play" or is_instance_valid(_leave_overlay) or _waiting_for_foreground() or not is_instance_valid(_voice) or _mode == "solo":
+	if _screen != "play" or is_instance_valid(_leave_overlay) or _waiting_for_foreground() or not is_instance_valid(_voice) or _mode in ["solo", "tutorial"]:
 		return
 	_speaker_error = ""
 	if _mode == "online":
@@ -1708,7 +1750,7 @@ func _cancel_identity_presses() -> void:
 
 
 func _identity_pressed(context: Dictionary) -> void:
-	if _screen != "play" or is_instance_valid(_leave_overlay) or _waiting_for_foreground() or _mode == "solo" or _view.is_empty():
+	if _screen != "play" or is_instance_valid(_leave_overlay) or _waiting_for_foreground() or _mode in ["solo", "tutorial"] or _view.is_empty():
 		return
 	var seat: int = context.seat
 	var room: Dictionary = _view.room
@@ -2244,7 +2286,7 @@ func _pick_action(action: String) -> void:
 			if is_instance_valid(_table):
 				_table.set_hint_tiles(ids)
 			if is_instance_valid(_ting_overlay):
-				var hint := "请点击亮起的牌打出并报听（点空白或再点报听取消）" if action == "ready" else "请点击要出打的牌（点空白取消）"
+				var hint := "请点击亮起的牌或上滑打出并报听（点空白或再点报听取消）" if action == "ready" else "请点击要出打的牌（点空白取消）"
 				_ting_overlay.show_toast(hint, 3.0)
 	else:
 		_submit_action(action, int(choices.get("tile_id", -1)))
@@ -2261,6 +2303,8 @@ func _clear_tile_action(show_cancel_toast: bool = false) -> void:
 	_show_table_notice()
 	if is_instance_valid(_table):
 		_table.set_hint_tile(-1)
+	if _mode == "tutorial":
+		_apply_tutorial_hint()
 	if show_cancel_toast and is_instance_valid(_ting_overlay):
 		_ting_overlay.show_toast("已取消操作")
 
@@ -2269,14 +2313,18 @@ func _submit_action(action: String, tile_id: int, confirmed_swipe: bool = false)
 	var choices := _choices()
 	if _screen != "play" or is_instance_valid(_leave_overlay) or _auto_play_active() or not choices.get("actions", []).has(action):
 		return
-	if _own_turn_hand_moving() and not (action == "discard" and confirmed_swipe):
+	if _own_turn_hand_moving() and not (action in ["discard", "ready"] and confirmed_swipe):
 		return
-	var review_snapshot := _view.duplicate(true) if AiPlayer.has_pro_policy() or AiPlayer.has_master_policy() else {}
-	if not _client.submit(int(choices.prompt_id), action, tile_id):
-		_table_message.text = "该操作暂不可用"
-		return
-	if not review_snapshot.is_empty():
-		_coach_tracker.record_submission(review_snapshot, action, tile_id)
+	if _mode == "tutorial" and is_instance_valid(_tutorial_session):
+		if not _tutorial_session.submit_player(int(choices.prompt_id), action, tile_id):
+			return
+	else:
+		var review_snapshot := _view.duplicate(true) if AiPlayer.has_pro_policy() or AiPlayer.has_master_policy() else {}
+		if not _client.submit(int(choices.prompt_id), action, tile_id):
+			_table_message.text = "该操作暂不可用"
+			return
+		if not review_snapshot.is_empty():
+			_coach_tracker.record_submission(review_snapshot, action, tile_id)
 	if is_instance_valid(_table):
 		_table.set_hint_tile(-1)
 	if _tile_action.is_empty():
@@ -2301,7 +2349,7 @@ func _tile_clicked(tile_id: int) -> void:
 		if _choices().get(_tile_action + "_ids", []).has(tile_id):
 			_submit_action(_tile_action, tile_id)
 		elif is_instance_valid(_ting_overlay):
-			_ting_overlay.show_toast("该牌不能%s，请点击亮起绿光的牌" % ACTION_NAMES[_tile_action], 2.0)
+			_ting_overlay.show_toast("该牌不能%s，请点击或上滑亮起绿光的牌" % ACTION_NAMES[_tile_action], 2.0)
 		return
 	if not _choices().get("discard_ids", []).has(tile_id):
 		return
@@ -2314,7 +2362,15 @@ func _tile_clicked(tile_id: int) -> void:
 
 
 func _swipe_discard(tile_id: int) -> void:
-	if _screen == "play" and _choices().get("discard_ids", []).has(tile_id):
+	if _screen != "play" or is_instance_valid(_leave_overlay) or _auto_play_active() or _waiting_for_foreground():
+		return
+	if _tile_action != "":
+		if _choices().get(_tile_action + "_ids", []).has(tile_id):
+			_submit_action(_tile_action, tile_id, true)
+		elif is_instance_valid(_ting_overlay):
+			_ting_overlay.show_toast("该牌不能%s，请点击或上滑亮起绿光的牌" % ACTION_NAMES[_tile_action], 2.0)
+		return
+	if _choices().get("discard_ids", []).has(tile_id):
 		_submit_action("discard", tile_id, true)
 
 
@@ -2385,7 +2441,7 @@ func _take_display_order() -> Dictionary:
 
 
 func _publish_display() -> void:
-	if _mode == "solo" or _view.is_empty() or _waiting_for_foreground() or int(_round_projection.get("prompt_id", -1)) < 0 or _round_projection.get("phase") == "settled":
+	if _mode in ["solo", "tutorial"] or _view.is_empty() or _waiting_for_foreground() or int(_round_projection.get("prompt_id", -1)) < 0 or _round_projection.get("phase") == "settled":
 		return
 	var order := _order.view()
 	var public_order := {"slots": order.slots, "pending_insert_ids": order.pending_insert_ids,
@@ -2421,6 +2477,10 @@ func _presentation_required(cue: Dictionary) -> void:
 
 func _presentation_finished(prompt_id: int) -> void:
 	if _view.is_empty() or int(_round_projection.get("prompt_id", -1)) != prompt_id:
+		return
+	if _mode == "tutorial":
+		if is_instance_valid(_tutorial_session):
+			_tutorial_session.notify_ready_draw_animation_done(prompt_id)
 		return
 	var room: Dictionary = _view.room
 	var key := _cue_key({"room_instance_id": room.room_instance_id, "round_number": room.round_number, "prompt_id": prompt_id})
@@ -2615,3 +2675,97 @@ func _retry_table() -> void:
 
 func _session_ended(reason: String) -> void:
 	OnlineSessionFlow.session_ended(self, reason)
+
+
+func _start_tutorial_stage(stage_id: String, sync_step: bool = false) -> bool:
+	var spec := TutorialStages.get_stage(stage_id)
+	if spec.is_empty():
+		return false
+	_stop_tutorial()
+	if is_instance_valid(_client):
+		_client._reset()
+	_stop_room_recovery()
+	_table_recovery = TableRecovery.NONE
+	_restoring = false
+	_mode = "tutorial"
+	_tutorial_stage_id = stage_id
+	_tutorial_hint_ids.clear()
+	_result_seen = ""
+	_view.clear()
+	_round_projection.clear()
+	_tutorial_session = TutorialSession.new()
+	if sync_step:
+		_tutorial_session.step_delay_s = 0.0
+	add_child(_tutorial_session)
+	_tutorial_session.view_changed.connect(_view_changed)
+	_tutorial_session.step_changed.connect(_on_tutorial_step)
+	_tutorial_session.guidance_toast.connect(_on_tutorial_toast)
+	_tutorial_session.stage_cleared.connect(_on_tutorial_cleared)
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.begin_stage(spec)
+	if not _tutorial_session.start(spec, _profile()):
+		_stop_tutorial()
+		return false
+	_start_seating()
+	return true
+
+
+func _replay_tutorial_stage() -> void:
+	if not _tutorial_stage_id.is_empty():
+		_start_tutorial_stage(_tutorial_stage_id)
+
+
+func _exit_tutorial_to_map() -> void:
+	_stop_tutorial()
+	_tutorial_stage_id = ""
+	await _back_home("tutorial")
+
+
+func _stop_tutorial() -> void:
+	_tutorial_hint_ids.clear()
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.hide()
+	if is_instance_valid(_tutorial_session):
+		_tutorial_session.stop()
+		_tutorial_session.queue_free()
+	_tutorial_session = null
+
+
+func _on_tutorial_step(info: Dictionary) -> void:
+	if _mode != "tutorial":
+		return
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.apply_step(info)
+	_tutorial_hint_ids.clear()
+	if bool(info.get("waiting_player", false)):
+		for hid in info.get("hint_ids", []):
+			_tutorial_hint_ids.append(int(hid))
+	_apply_tutorial_hint()
+
+
+func _apply_tutorial_hint() -> void:
+	if _mode != "tutorial" or not is_instance_valid(_table):
+		return
+	if not _tile_action.is_empty():
+		return
+	if _tutorial_hint_ids.size() == 1:
+		_table.set_hint_tile(int(_tutorial_hint_ids[0]))
+	elif _tutorial_hint_ids.size() > 1:
+		_table.set_hint_tiles(_tutorial_hint_ids)
+	else:
+		_table.set_hint_tile(-1)
+
+
+func _on_tutorial_toast(message: String) -> void:
+	if _mode == "tutorial" and is_instance_valid(_ting_overlay) and not message.is_empty():
+		_ting_overlay.show_toast(message, 2.4)
+
+
+func _on_tutorial_cleared(summary: Dictionary) -> void:
+	if _mode != "tutorial":
+		return
+	if bool(summary.get("passed", false)) and _tutorial_progress != null:
+		_tutorial_progress.mark_completed(str(summary.get("stage_id", "")))
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.show_cleared(summary)
+

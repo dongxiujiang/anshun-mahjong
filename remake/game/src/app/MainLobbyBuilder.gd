@@ -6,6 +6,8 @@ const SettingsPanel := preload("res://src/app/SettingsPanel.gd")
 const ProfileSetup := preload("res://src/app/ProfileSetup.gd")
 const PlayerBadge := preload("res://src/app/PlayerBadge.gd")
 const CareerPanel := preload("res://src/app/CareerPanel.gd")
+const TutorialPanel := preload("res://src/app/TutorialPanel.gd")
+const TutorialStages := preload("res://src/tutorial/TutorialStages.gd")
 const MotionConfig := preload("res://src/presentation/MotionConfig.gd")
 const TurnClockView := preload("res://src/app/TurnClockView.gd")
 const SettlementView := preload("res://src/app/SettlementView.gd")
@@ -38,6 +40,19 @@ static func build_career(app) -> void:
 	career.closed.connect(func(): app._show(app._before_career))
 
 
+static func build_tutorial(app) -> void:
+	var content = app._panel(1020)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var panel = TutorialPanel.new()
+	app._tutorial_panel = panel
+	content.add_child(panel)
+	panel.build(app._tutorial_progress, app._tutorial_stage_id)
+	panel.stage_requested.connect(func(stage_id: String): app._start_tutorial_stage(stage_id))
+	panel.closed.connect(func():
+		app._tutorial_stage_id = ""
+		app._show(app._before_tutorial))
+
+
 
 static func build_connection(app) -> void:
 	var content := _lobby_page(app)
@@ -52,6 +67,9 @@ static func build_connection(app) -> void:
 	title.add_child(identity)
 	_heading(title, "东秀麻将 · 安顺捉鸡")
 	title.add_child(UI.button("战绩", app._open_career))
+	app._lobby_tutorial_button = UI.button("教学", app._open_tutorial)
+	title.add_child(app._lobby_tutorial_button)
+	refresh_lobby_identity(app)
 	title.add_child(UI.button("设置", app._open_settings))
 	app._lobby_update_button = UI.button("更新", app._open_update_dialog.bind(true))
 	title.add_child(app._lobby_update_button)
@@ -99,6 +117,15 @@ static func refresh_lobby_identity(app) -> void:
 	app._lobby_identity.text = "%s · %s%s" % [profile.nickname, app._progress.rank_title(),
 		" · %d连胜" % streak if streak >= 2 else ""]
 	app._lobby_identity.icon = CharacterArt.avatar(profile.avatar)
+	if is_instance_valid(app._lobby_tutorial_button) and app._tutorial_progress != null:
+		var ids := TutorialStages.stage_ids()
+		var done: int = app._tutorial_progress.completed_count(ids)
+		if done >= ids.size() and not ids.is_empty():
+			app._lobby_tutorial_button.text = "教学 ✓"
+		elif done > 0:
+			app._lobby_tutorial_button.text = "教学 %d/%d" % [done, ids.size()]
+		else:
+			app._lobby_tutorial_button.text = "教学"
 
 
 
