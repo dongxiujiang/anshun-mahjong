@@ -71,6 +71,19 @@ func _initialize() -> void:
 	_check(advice.has("top_choices") and advice.top_choices.size() >= 2, "top_choices populated")
 	_check(advice.has("reasons") and not advice.reasons.is_empty(), "reasons populated")
 	_check(str(advice.get("coach_summary", "")).length() > str(advice.message).length(), "coach_summary richer than base message")
+	var summary_text := str(advice.get("coach_summary", ""))
+	for jargon in ["向听", "有效进张", "期望", "｜", "+-"]:
+		_check(not summary_text.contains(jargon), "natural coach_summary excludes jargon: " + jargon)
+	for reason_line in advice.get("reasons", PackedStringArray()):
+		var rs := str(reason_line)
+		for jargon in ["向听", "有效进张", "期望", "｜", "+-"]:
+			_check(not rs.contains(jargon), "natural reason excludes jargon: " + jargon)
+	var neg_gap_summary := Teaching.build_coach_summary(
+		"先打5万。",
+		[{"action": "discard", "label": "打5万", "q_points": 1.0}, {"action": "discard", "label": "打9筒", "q_points": 2.4}],
+		PackedStringArray(["离听牌还差 2 手，有 12 张有用牌能帮上忙"])
+	)
+	_check(not neg_gap_summary.contains("+-"), "build_coach_summary never prints +- sign bug")
 
 	# Verify privacy: altering hidden opponents hands/tiles cannot alter advice
 	var altered := full.duplicate(true)

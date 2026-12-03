@@ -3,6 +3,7 @@ extends RefCounted
 ## is active, teaching also provides Top-K EV deltas and Anshun-specific reasons.
 
 const Ai = preload("res://src/ai/AiPlayer.gd")
+const ProSearch = preload("res://src/ai/ProSearch.gd")
 const Observation = preload("res://src/ai/AiObservation.gd")
 const Shanten = preload("res://src/anshun/scoring/Shanten.gd")
 const Rules = preload("res://src/anshun/scoring/RuleEngine.gd")
@@ -131,7 +132,7 @@ static func explain(view: Dictionary, level: String, decision: Dictionary) -> Di
 	var result := {"prompt_id": legal.prompt_id, "action": action, "tile_id": id, "tile": tile, "message": message}
 	var master = Ai.pro_policy() if level == "pro" else Ai.master_policy() if level == "high" else null
 	if master != null and master.loaded:
-		var eval := master.evaluate(view)
+		var eval := ProSearch.evaluate(view, master) if (level == "pro" and master.model_version == 2) else master.evaluate(view)
 		var ranked: Array = eval.get("ranked", [])
 		if not ranked.is_empty():
 			var top_q := float(ranked[0].q_points)
@@ -198,62 +199,77 @@ static func build_reasons(best: Dictionary, compare_item: Dictionary = {}) -> Pa
 	var threat := float(meta.get("threat", 0.0))
 
 	if action == "ready":
-		reasons.append("效率：立即报听（有效进张 %d 张）" % outs)
+		reasons.append(("马上报听，后面还有 %d 张牌能胡" % outs) if outs > 0 else "可以直接报听叫牌")
 	elif action in ["discard", "pong"]:
+		var verb := "碰完" if action == "pong" else "打完"
 		if dist == 0:
-			reasons.append("效率：听牌（有效进张 %d 张）" % outs)
-		elif dist > 0:
-			reasons.append("效率：%d 向听（有效进张 %d 张）" % [dist, outs])
+			reasons.append(("%s就能听牌，还有 %d 张胡牌机会" % [verb, outs]) if outs > 0 else ("%s就能听牌" % verb))
+		elif dist == 1:
+			reasons.append(("再摸 1 张就能听牌，有 %d 张有用牌可上手" % outs) if outs > 0 else "再摸 1 张就能听牌")
+		elif dist > 1:
+			reasons.append(("离听牌还差 %d 手，有 %d 张有用牌能帮上忙" % [dist, outs]) if outs > 0 else ("离听牌还差 %d 手，先把闲牌理顺" % dist))
 	elif action in ["kong", "concealed_kong", "add_kong"]:
-		reasons.append("杠牌收益：保底加分并多摸一张补张")
+		reasons.append("杠了稳拿豆分，还能多摸一张牌")
 	elif action == "pass":
-		reasons.append("节奏：过牌保持手牌完整与灵活度")
+		reasons.append("先不急着碰杠，留着手里的牌更好凑牌")
+	elif action in ["win", "self_win"]:
+		reasons.append("已经成牌，直接胡牌收分")
 
 	var alt_meta: Dictionary = compare_item.get("meta", {}) if not compare_item.is_empty() else {}
 	var chicken_ev := float(meta.get("chicken_ev_delta", 0.0))
 	var alt_chicken := float(alt_meta.get("chicken_ev_delta", 0.0))
 	if chicken_ev > 1.0:
-		reasons.append("捉鸡：收益约 +%d 分" % int(roundf(chicken_ev)))
+		reasons.append("这手能顺带多赚约 %d 分鸡牌分" % int(roundf(chicken_ev)))
 	elif chicken_ev >= 0.0 and alt_chicken <= -2.0 and not compare_item.is_empty():
-		reasons.append("捉鸡：保住手内鸡牌（避开冲锋鸡亏损）")
+		reasons.append("能保住手里的鸡牌，不白送冲锋鸡")
 	elif bool(meta.get("live_charge", false)):
-		reasons.append("提示：该牌为首张幺鸡/八筒，注意冲锋鸡得失")
+		var best_tile := str(best.get("tile", ""))
+		var charge_label := "幺鸡" if best_tile == "tiao1" else "八筒" if best_tile == "tong8" else "鸡牌"
+		reasons.append("这是第一张%s，打出可能算冲锋鸡，要权衡值不值" % charge_label)
 
 	if float(meta.get("pattern_potential", 0.0)) >= 10.0:
-		reasons.append("牌型：保留大对子/清一色/七对路线")
+		reasons.append("保留了做清一色、大对子或七对的大牌机会")
 
 	if action in ["discard", "ready"]:
 		var seen_cnt := int(meta.get("seen_count", 0))
-		if p_dealin >= 0.08:
-			reasons.append("防守：放炮风险偏高（约 %.0f%%）" % (p_dealin * 100.0))
+		if p_dealin >= 0.12:
+			reasons.append("这张牌点炮风险比较大，出牌时要小心")
+		elif p_dealin >= 0.08:
+			reasons.append("桌上有危险信号，出这张稍微留意点炮")
 		elif threat >= 0.40:
 			if bool(meta.get("discarded_by_others", false)) or seen_cnt >= 3:
-				reasons.append("防守：他家打过/已见 %d 张，相对安全（风险 %.0f%%）" % [seen_cnt, p_dealin * 100.0])
+				reasons.append("桌面上已经见过，打这张比较安全，不容易点炮")
 			else:
-				reasons.append("防守：对手已见威胁，估计放炮风险 %.0f%%" % (p_dealin * 100.0))
+				reasons.append("对面看着快听牌了，打这张相对稳妥些")
 
 	if not compare_item.is_empty():
 		var gap := float(best.get("q_points", 0.0)) - float(compare_item.get("q_points", 0.0))
-		if gap >= 0.5:
-			reasons.append("对比：比「%s」期望高 +%.1f 分" % [format_choice_label(str(compare_item.action), str(compare_item.tile)), gap])
+		var alt_label := format_choice_label(str(compare_item.action), str(compare_item.tile))
+		if gap >= 2.0:
+			reasons.append("比「%s」明显更划算" % alt_label)
+		elif gap >= 0.5:
+			reasons.append("整体比「%s」稳妥一些" % alt_label)
 
 	return reasons
 
 
 static func build_coach_summary(base_message: String, top_choices: Array, reasons: PackedStringArray) -> String:
-	var head := base_message
-	if top_choices.size() >= 2:
-		var first: Dictionary = top_choices[0]
-		var second: Dictionary = top_choices[1]
-		var gap := float(first.q_points) - float(second.q_points)
-		if absf(gap) >= 0.3:
-			head += "（较「%s」+%.1f分）" % [str(second.label), gap]
 	if reasons.is_empty():
-		return head
+		return base_message
 	var shown := PackedStringArray()
 	for i in mini(2, reasons.size()):
 		shown.append(reasons[i])
-	return head + "\n" + " ｜ ".join(shown)
+	var body := "；".join(shown)
+	var head := base_message.trim_suffix("。")
+	if not top_choices.is_empty():
+		var first: Dictionary = top_choices[0]
+		var lbl := str(first.get("label", ""))
+		if not lbl.is_empty():
+			head = ("建议先" + lbl) if str(first.get("action", "")) == "pass" else ("建议" + lbl)
+	var summary := head + "：" + body + "。"
+	if summary.length() <= base_message.length():
+		summary = base_message.trim_suffix("。") + "，" + body + "。"
+	return summary
 
 
 static func tile_name(tile: String) -> String:

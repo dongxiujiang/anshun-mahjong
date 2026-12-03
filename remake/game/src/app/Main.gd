@@ -1856,7 +1856,7 @@ func _receive_teaching(result: Dictionary) -> void:
 		_table.set_hint_tile(rec_id if playable else -1)
 	if is_instance_valid(_ting_overlay) and not display_text.is_empty():
 		var coach_mode := str(result.get("coach_mode", ""))
-		var prefix := "职业参谋：" if coach_mode == "pro" else "大师参谋：" if coach_mode == "master" else "参谋建议："
+		var prefix := "职业参谋 · " if coach_mode == "pro" else "大师参谋 · " if coach_mode == "master" else "出牌提示 · "
 		_ting_overlay.show_toast(prefix + display_text, 2.8 if coach_mode in ["pro", "master"] else 2.2)
 
 func _refresh_smart_assist() -> void:

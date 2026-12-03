@@ -2,6 +2,7 @@ extends "res://src/ai/AiStylePolicy.gd"
 ## 以当前查看者的脱敏快照和权威选项计算一次操作。
 
 const MASTER_POLICY := preload("res://src/ai/MasterPolicy.gd")
+const PRO_SEARCH := preload("res://src/ai/ProSearch.gd")
 const NOVICE_POLICY := preload("res://src/ai/NovicePolicy.gd")
 
 const STYLE_KEYS := ["low", "medium", "speed", "defense", "aggressive", "high", "pro"]
@@ -234,7 +235,7 @@ static func decide(view: Dictionary, difficulty: String) -> Dictionary:
 		if (master == null or not master.loaded) and effective == "pro":
 			master = master_policy()
 		if master != null and master.loaded:
-			var picked := master.decide(view, false)
+			var picked := PRO_SEARCH.decide(view, master, false) if (effective == "pro" and master.model_version == 2) else master.decide(view, false)
 			if not picked.is_empty():
 				return {"action": picked.action, "tile_id": picked.tile_id, "prompt_id": legal.prompt_id}
 		var observation := Observation.new(view)

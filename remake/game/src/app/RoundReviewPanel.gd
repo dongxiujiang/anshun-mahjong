@@ -19,7 +19,7 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	_body.add_child(top)
-	var title := UI.label("大师局后复盘 · 关键转折", 22, Color("#f3d98e"))
+	var title := UI.label("局后复盘 · 关键几手", 22, Color("#f3d98e"))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
 	close_button = UI.button("返回结算", on_close, true)
@@ -38,7 +38,7 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 	scroll.add_child(list)
 
 	if mistakes.is_empty():
-		var empty_lbl := UI.label("本局节奏稳健，未发现明显期望亏损手。", 16, UI.MUTED)
+		var empty_lbl := UI.label("这局打得很稳，没有发现明显失误。", 16, UI.MUTED)
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		list.add_child(empty_lbl)
 		return
@@ -58,18 +58,16 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 		var tag_lbl := UI.label("关键手 #%d · 第 %d 手" % [idx + 1, int(item.turn)], 16, Color("#e6cf8d"))
 		tag_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head_row.add_child(tag_lbl)
-		var loss_lbl := UI.label("期望亏损 %.1f 分" % float(item.delta_q), 15, Color("#f18c78"))
+		var loss_lbl := UI.label("约少赚 %.1f 分" % float(item.delta_q), 15, Color("#f18c78"))
 		head_row.add_child(loss_lbl)
 
 		var hand_lbl := UI.label("手牌：%s" % str(item.get("hand_summary", "")), 14, UI.MUTED)
 		hand_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vbox.add_child(hand_lbl)
 
-		var cmp_text := "你的选择：%s（期望 %.1f）   ▶   大师建议：%s（期望 %.1f，多赚 +%.1f）" % [
+		var cmp_text := "你当时选了：%s   ▶   更建议：%s（平均多赚约 %.1f 分）" % [
 			str(item.get("chosen_label", "")),
-			float(item.get("chosen_q", 0.0)),
 			str(item.get("best_label", "")),
-			float(item.get("best_q", 0.0)),
 			float(item.get("delta_q", 0.0)),
 		]
 		var cmp_lbl := UI.label(cmp_text, 15, UI.INK)
@@ -78,6 +76,6 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 
 		var reasons: PackedStringArray = item.get("reasons", PackedStringArray())
 		if not reasons.is_empty():
-			var reason_lbl := UI.label("解析：" + " ｜ ".join(reasons), 14, Color("#b8ded0"))
+			var reason_lbl := UI.label("原因：" + "；".join(reasons), 14, Color("#b8ded0"))
 			reason_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			vbox.add_child(reason_lbl)

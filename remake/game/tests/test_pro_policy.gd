@@ -4,6 +4,7 @@ const Round := preload("res://src/domain/Round.gd")
 const Catalog := preload("res://src/domain/TileCatalog.gd")
 const ProFeatures := preload("res://src/ai/ProFeatures.gd")
 const MasterPolicy := preload("res://src/ai/MasterPolicy.gd")
+const ProSearch := preload("res://src/ai/ProSearch.gd")
 const AiTeaching := preload("res://src/ai/AiTeaching.gd")
 const Ai := preload("res://src/ai/AiPlayer.gd")
 
@@ -82,6 +83,23 @@ func _initialize() -> void:
 		var avg_ms := float(Time.get_ticks_usec() - t0) / 1000.0 / float(iters)
 		print("INFERENCE_V2_AVG_MS=", avg_ms)
 		_check(avg_ms < 25.0, "v2 inference fast enough headless: %.2f ms" % avg_ms)
+
+		# 3. ProSearch 2-ply public-info search determinism, privacy invariance & latency.
+		var search_a := ProSearch.decide(view, pol, false)
+		var search_b := ProSearch.decide(safe_job.view, pol, false)
+		_check(not search_a.is_empty() and search_a.action in view.choices.actions, "ProSearch returns legal action")
+		_check(search_a.action == search_b.action and int(search_a.tile_id) == int(search_b.tile_id), "ProSearch privacy invariant")
+		var eval_sa := ProSearch.evaluate(view, pol)
+		var eval_sb := ProSearch.evaluate(safe_job.view, pol)
+		_check(eval_sa.ranked.size() == ext_a.candidates.size(), "ProSearch ranked size matches candidates")
+		_check(is_equal_approx(float(eval_sa.ranked[0].q_points), float(eval_sb.ranked[0].q_points)), "ProSearch q_points privacy invariant")
+
+		var ts0 := Time.get_ticks_usec()
+		for _i in iters:
+			ProSearch.evaluate(view, pol)
+		var search_avg_ms := float(Time.get_ticks_usec() - ts0) / 1000.0 / float(iters)
+		print("PRO_SEARCH_AVG_MS=", search_avg_ms)
+		_check(search_avg_ms < 35.0, "ProSearch fast enough headless: %.2f ms" % search_avg_ms)
 
 		if args.size() >= 2:
 			var dump := {
