@@ -98,7 +98,7 @@ jobs:
           mkdir -p build/android-apk
           # Godot checks configured keystore paths even for unsigned release exports.
           sed -i -e 's|^package/signed=true\r\?$|package/signed=false|' \
-            -e '/^keystore\/release[=_]/d' remake/game/export_presets.cfg
+            -e '/^keystore\//d' remake/game/export_presets.cfg
           godot --headless --path remake/game --editor --import
           godot --headless --path remake/game --export-release "Android Release (arm64-v8a)" \
             "$RUNNER_TEMP/godot-release.apk"
