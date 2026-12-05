@@ -153,11 +153,8 @@ func run()->void:
 		app._view_changed(final);await process_frame;await process_frame
 		check(app._screen=="settlement" and app._board.anchor_left==0 and app._frame.anchor_right==1,"settlement keeps the full table behind its center overlay")
 		var panel=app._frame.get_child(0)
-		check(panel._table_overlay and panel._score_summary.get_child_count() == 4 and not panel._details.visible,
-			"the four score cards are visible before opening the detail table")
-		panel._details_button.pressed.emit()
-		check(panel._details.visible and panel._rows_info.size() == 4, "expanding exposes all four result rows")
-		panel._details_button.pressed.emit()
+		check(panel._table_overlay and panel._details.visible and panel._rows_info.size() == 4,
+			"all four result rows are visible by default")
 		check(panel.find_children("*","Button",true,false).all(func(button):return button.text!="返回座位"),"result controls do not expose the hidden seat page")
 		for resolution in [Vector2i(1280,720),Vector2i(2400,1080),Vector2i(2670,1200)]:
 			root.size=resolution;await process_frame;await process_frame;app._fit_safe_area();await process_frame

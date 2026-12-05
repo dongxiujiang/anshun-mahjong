@@ -1447,7 +1447,7 @@ func _request_leave() -> void:
 		return
 	_cancel_identity_presses()
 	var room: Dictionary = _view.get("room", {})
-	if _screen != "settlement" and not room.get("rolling", false) and int(room.get("phase", -1)) != Room.Phase.IN_ROUND:
+	if not room.get("rolling", false) and int(room.get("phase", -1)) != Room.Phase.IN_ROUND:
 		_back_home()
 		return
 	_leave_focus = get_viewport().gui_get_focus_owner()

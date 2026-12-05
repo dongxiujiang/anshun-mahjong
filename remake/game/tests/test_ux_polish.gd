@@ -571,36 +571,24 @@ func _test_settlement() -> void:
 		panel._fade_in.pause()
 		for frame in 5:
 			await process_frame
+		panel.fit_detail_height(100.0)
+		for frame in 5:
+			await process_frame
 		panel.reset_size()
 		await process_frame
 		var rect := panel.get_global_rect()
 		_check(is_equal_approx(panel.size.y, panel.content_height()), "height estimate matches actual overlay at width %.0f (%.1f vs %.1f)" % [width, panel.content_height(), panel.size.y])
-		var cards := panel._score_summary.get_children()
-		_check(cards.map(func(card): return card.get_child(0).get_child(1).text) == ["+9", "−3", "−3", "−3"],
-			"summary shows all four signed seat deltas in table order")
-		_check(not panel._details.visible and cards.all(func(card): return rect.encloses(card.get_global_rect())),
-			"default summary fits all four score cards")
+		_check(panel._details.visible and panel._rows_info.size() == 4
+			and panel._details.custom_minimum_size.y >= panel._details.get_child(0).get_combined_minimum_size().y,
+			"all four score breakdown rows are displayed by default")
+		_check(panel._rows_info.map(func(row): return row.score.get_child(3).text) == [Settlement.delta_text(9), Settlement.delta_text(-3), Settlement.delta_text(-3), Settlement.delta_text(-3)],
+			"each row displays its total alongside the three payment columns")
 		_check(panel._headings[0].get_child_count() == 3 and panel.next_button.size.y >= 48.0
 			and panel._footer.get_children().all(func(b): return b.size.y == panel.next_button.size.y) and panel.next_button.theme_type_variation == &"PrimaryButton"
 			and panel.next_button.position.x > panel._footer.get_child(0).position.x,
 			"gold next-round button shares the row height and occupies the opposite end from leave")
 		panel._fade_in.custom_step(0.1801)
 		_check(is_equal_approx(panel.modulate.a, 1.0) and panel.get_global_rect() == rect, "0.18-second fade leaves the panel rect stable")
-		panel._details_button.pressed.emit()
-		for frame in 5:
-			await process_frame
-		_check(panel._details.visible and not panel._score_summary.visible and panel._details_button.text == "收起明细",
-			"expanding switches to the full detail table")
-		_check(panel._rows_info.size() == 4 and panel.get_global_rect().encloses(panel._details.get_global_rect())
-			and panel._rows_info.all(func(row): return row.card.size.x <= panel._details.size.x),
-			"all four detail rows remain accessible in the aligned scroll view")
 		_check(panel._rows_info[0].items.get_child(0).get_child(0).get_child(0).size == Vector2(32, 24), "charge tile icon preserves sideways orientation")
 		_check(panel._rows_info[0].items.get_child(1).get_child(0).get_child(0).size == Vector2(22, 29), "upright score tile icon uses the compact dimensions")
-		panel._details_button.pressed.emit()
-		for frame in 5:
-			await process_frame
-		panel.reset_size()
-		await process_frame
-		_check(panel._details_button.text == "展开明细" and panel._score_summary.visible and panel.get_global_rect() == rect,
-			"collapsing restores the same summary geometry")
 		panel.free()

@@ -118,17 +118,22 @@ func _initialize() -> void:
 		},
 	}
 	var noop := func(): pass
-	sv.show_result(fake_settlement, "solo", noop, noop, null, false, Callable(), Callable(), func(): cb_state.opened = true)
-	sv._details_button.pressed.emit()
+	var record := Label.new()
+	record.text = "record submission"
+	sv.show_result(fake_settlement, "online", noop, noop, record, true, Callable(), Callable(), func(): cb_state.opened = true)
+	await process_frame
+	_check(record.is_visible_in_tree() and record.get_parent() == sv._body, "record submission is visible outside the score table")
+	sv.update_ready_state({"seats": [{"connected": true, "ready": true, "nickname": "A"}, {"connected": true, "ready": false, "nickname": "B"}, {"connected": true, "ready": false, "nickname": "C"}, {"connected": true, "ready": true, "nickname": "D"}]}, 0, "online")
+	_check(sv.ready_hint.visible and sv.ready_hint.text.contains("B") and sv.ready_hint.text.contains("C"), "waiting player names appear directly in the ready hint")
 	await process_frame
 	var rev_btn: Button = null
-	for c in sv._details.find_children("*", "Button", true, false):
+	for c in sv._footer.find_children("*", "Button", true, false):
 		if c is Button and c.text == "大师复盘":
 			rev_btn = c
-	_check(rev_btn != null and rev_btn.is_visible_in_tree(), "expanded settlement includes the review button")
+	_check(rev_btn != null and rev_btn.is_visible_in_tree(), "settlement footer includes the review button")
 	if rev_btn != null:
 		rev_btn.pressed.emit()
-	_check(cb_state.opened, "review callback invoked from settlement details")
+	_check(cb_state.opened, "review callback invoked from settlement footer")
 	sv.free()
 
 	print("Round review: %d checks, %d failures" % [checks, failures])

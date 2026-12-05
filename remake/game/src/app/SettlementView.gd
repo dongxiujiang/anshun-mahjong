@@ -31,9 +31,7 @@ var next_button: Button
 var peek_button: Button
 var ready_hint: Label
 var _footer: HBoxContainer
-var _score_summary: HBoxContainer
 var _details: ScrollContainer
-var _details_button: Button
 var _rows_info:=[]
 var _headings:=[]
 var _fade_in: Tween
@@ -89,12 +87,6 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		no_flip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		flip.add_child(no_flip)
 
-	_score_summary = HBoxContainer.new()
-	_score_summary.add_theme_constant_override("separation", 10)
-	_body.add_child(_score_summary)
-	for seat in order:
-		_add_summary_score(settlement, seat, viewer)
-
 	_details = ScrollContainer.new()
 	_details.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_details.follow_focus = true
@@ -115,13 +107,11 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		var items := UI.label("计分项（单家底分）", 18, UI.MUTED)
 		items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		header.add_child(items)
-		header.add_child(_payment_columns(["上", "对", "下"], true))
+		header.add_child(_payment_columns(["上", "对", "下", "合计"], true))
 	for seat in order:
 		_add_row(rows, settlement, seat, viewer)
-	if review_callback.is_valid():
-		rows.add_child(_footer_button("大师复盘", review_callback))
 	if record != null:
-		rows.add_child(record)
+		_body.add_child(record)
 
 	ready_hint = UI.label("", 18, UI.MUTED)
 	ready_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -135,19 +125,18 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 	var leave := _footer_button("离开", return_to_seats)
 	leave.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_BEGIN
 	_footer.add_child(leave)
-	_details_button = _footer_button("展开明细", _toggle_details)
-	_footer.add_child(_details_button)
 	peek_button = null
 	if table_overlay and peek_toggle.is_valid():
 		peek_button = _footer_button("查看牌面", peek_toggle)
 		_footer.add_child(peek_button)
 	if mode != "solo" and change_seat.is_valid():
 		_footer.add_child(_footer_button("换座", change_seat))
+	if review_callback.is_valid():
+		_footer.add_child(_footer_button("大师复盘", review_callback))
 	next_button = _footer_button("准备下一局", next_round, true)
 	if mode != "solo":
 		next_button.tooltip_text = "所有在线玩家准备后立即开始下一局"
 	_footer.add_child(next_button)
-	_details.hide()
 	if is_inside_tree():
 		var panel := MotionConfig.section("panel")
 		var duration: float = panel.screen_in_duration
@@ -200,33 +189,6 @@ static func _footer_button(text: String, callback: Callable, primary: bool = fal
 	return button
 
 
-func _toggle_details() -> void:
-	var expanded := not _details.visible
-	_details.visible = expanded
-	_score_summary.visible = not expanded
-	_details_button.text = "收起明细" if expanded else "展开明细"
-
-
-func _add_summary_score(settlement: Dictionary, seat: int, viewer: int) -> void:
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UI.card(Color("#183d31"), 10, 4, UI.BORDER, 1))
-	card.tooltip_text = str(settlement.seats[seat].get("nickname", ""))
-	_score_summary.add_child(card)
-	var summary := VBoxContainer.new()
-	summary.add_theme_constant_override("separation", 0)
-	card.add_child(summary)
-	var position: String = ["你", "下家", "对家", "上家"][Seats.relative(viewer, seat)] if viewer >= 0 else WINDS[seat] + "家"
-	var name_label := UI.label(position, 18, UI.INK)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	summary.add_child(name_label)
-	var delta := int(settlement.ledger.deltas[seat])
-	var color := Color("#9cf1bc") if delta > 0 else (Color("#ffb1a8") if delta < 0 else UI.INK)
-	var score := UI.label("−%d" % absi(delta) if delta < 0 else "+%d" % delta, 26, color)
-	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	summary.add_child(score)
-
-
 func _populate_flip_badge(container: HBoxContainer, flip_tile: String) -> void:
 	var related: Array = Tiles.flip_related(flip_tile)
 	var is_gold := Tiles.is_chicken(flip_tile) or related.any(func(v): return Tiles.is_chicken(str(v)))
@@ -245,12 +207,12 @@ func _populate_flip_badge(container: HBoxContainer, flip_tile: String) -> void:
 	var lbl := UI.label("翻鸡 " + tile_name(flip_tile), 18, Color("#ffe394") if is_gold else Color("#dfd0a2"))
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(lbl)
-	var face := PanelContainer.new()
-	face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	face.custom_minimum_size = Vector2(28, 38)
-	face.add_theme_stylebox_override("panel", UI.card(Color("#f4ecd8"), 3, 1, Color("#e8be59") if is_gold else Color("#cfbd99"), 1))
 	var texture := TileArt.face(flip_tile)
 	if texture != null:
+		var face := PanelContainer.new()
+		face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		face.custom_minimum_size = Vector2(28, 38)
+		face.add_theme_stylebox_override("panel", UI.card(Color("#f4ecd8"), 3, 1, Color("#e8be59") if is_gold else Color("#cfbd99"), 1))
 		var icon := TextureRect.new()
 		icon.texture = texture
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -268,6 +230,7 @@ func update_ready_state(room: Dictionary, viewer_seat: int, mode: String) -> voi
 		ready_hint.hide()
 		if not next_button.disabled:
 			next_button.text = "准备下一局"
+		next_button.theme_type_variation = &"PrimaryButton"
 		return
 	var seats: Array = room.get("seats", [])
 	if seats.size() != 4 or viewer_seat not in range(4):
@@ -285,13 +248,13 @@ func update_ready_state(room: Dictionary, viewer_seat: int, mode: String) -> voi
 				waiting_names.append("你" if seat == viewer_seat else str(m.get("nickname", "牌友")))
 	var mine_ready := bool(seats[viewer_seat].get("ready", false))
 	next_button.text = "取消准备" if mine_ready else "准备下一局"
+	next_button.theme_type_variation = &"" if mine_ready else &"PrimaryButton"
 	if total_humans <= 1:
 		ready_hint.text = ""
 	elif ready_humans >= total_humans:
 		ready_hint.text = "全员已准备，即将开局…"
 	else:
-		ready_hint.text = "已准备 %d/%d" % [ready_humans, total_humans]
-	ready_hint.tooltip_text = "等待 " + "、".join(waiting_names) if not waiting_names.is_empty() else ""
+		ready_hint.text = "已准备 %d/%d · 等待 %s" % [ready_humans, total_humans, "、".join(waiting_names)]
 	ready_hint.visible = not ready_hint.text.is_empty()
 
 
@@ -347,8 +310,8 @@ func _add_row(rows: VBoxContainer, settlement: Dictionary, seat: int, viewer: in
 	if item_rows.is_empty():
 		items.add_child(UI.label("无计分项", 14 if _table_overlay else 16, UI.MUTED))
 	var payments := relative_payments(ledger, seat)
-	var score: BoxContainer = _payment_columns(payments,false) if _table_overlay else VBoxContainer.new()
 	var delta := int(ledger.deltas[seat])
+	var score: BoxContainer = _payment_columns(payments + [delta], false) if _table_overlay else VBoxContainer.new()
 	if not _table_overlay:
 		score.custom_minimum_size.x = 128
 		score.add_child(UI.label("%s　累计 %d" % [delta_text(delta), int(settlement.scores[seat])], 17))
@@ -480,10 +443,8 @@ func content_height() -> float:
 	return get_theme_stylebox("panel").get_minimum_size().y + _body.get_combined_minimum_size().y
 
 
-func fit_detail_height(available_height: float) -> void:
-	if _details.visible:
-		var fixed_height := content_height() - _details.get_combined_minimum_size().y
-		_details.custom_minimum_size.y = maxf(78.0, minf(floorf(available_height - fixed_height), _details.get_child(0).get_combined_minimum_size().y))
+func fit_detail_height(_available_height: float) -> void:
+	_details.custom_minimum_size.y = _details.get_child(0).get_combined_minimum_size().y
 
 
 static func tile_name(value: String) -> String:

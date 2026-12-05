@@ -40,7 +40,7 @@ static func build(app) -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 20)
 	panel.add_child(content)
-	var title := UI.label("要离开房间吗？" if app._screen == "settlement" else "要离开本局吗？", 26)
+	var title := UI.label("要离开本局吗？", 26)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(title)
 	var actions := HBoxContainer.new()

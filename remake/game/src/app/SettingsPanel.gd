@@ -72,7 +72,6 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 
 	# 页签 1：对局（双栏分区：左侧牌桌外观与提示 + 右侧理牌与对局规则，零滚动完整展示）
 	content = _page("对局", "match")
-	_build_scale_row(content, profile.get("ui_scale", 0))
 	var match_cols := HBoxContainer.new()
 	match_cols.add_theme_constant_override("separation", 14)
 	match_cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -81,30 +80,10 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	var look_fields := _section_card(match_cols, "牌桌外观与辅助")
 	var theme_opt := _option_with_swatch(look_fields, "牌桌主题", "table_theme", TableTheme.table_labels(), TableTheme.TABLE_ORDER, profile.get("table_theme", "jade_classic"), true)
 	_option_with_swatch(look_fields, "牌背样式", "tile_back", TableTheme.tile_back_labels(), TableTheme.TILE_BACK_ORDER, profile.get("tile_back", "jade"), false)
-	var skin := _option(look_fields, "牌面样式", "tile_skin", ["经典", "清晰牌面", "色弱友好"],
-		["classic", "clear", "colorblind"], profile.get("tile_skin", "classic"))
-	skin.item_selected.connect(func(index: int): tile_skin_changed.emit(str(skin.get_item_metadata(index))))
-	var qualities := UI.MotionFX.MotionConfig.QUALITY_LABELS
-	_option(look_fields, "画质", "quality", qualities.values(), qualities.keys(), profile.quality)
-	var fps_option := _option(look_fields, "帧率上限", "fps_cap", [], [], profile.fps_cap)
-	_fill_fps_options(profile.fps_cap)
-	_toggle(look_fields, "智能降帧", "smart_fps", profile.smart_fps)
-	_toggle(look_fields, "清晰优先", "clear_priority", profile.clear_priority)
-	fps_option.item_selected.connect(func(index: int):
-		_requested_fps_cap = int(fps_option.get_item_metadata(index))
-		_preview_performance())
-	for id in ["smart_fps", "clear_priority"]:
-		_fields[id].toggled.connect(func(_pressed: bool): _preview_performance())
 	_toggle(look_fields, "听牌与同牌提示", "smart_hints", profile.get("smart_hints", true))
 	_toggle(look_fields, "AI出牌参谋", "teaching_enabled", profile.get("teaching_enabled", false))
 
-	var play_fields := _section_card(match_cols, "操作习惯与关怀")
-	_toggle(play_fields, "关怀模式", "care_mode", profile.care_mode)
-	_toggle(play_fields, "触觉反馈", "haptics", profile.haptics)
-	_toggle(play_fields, "减少动效", "reduce_motion", profile.reduce_motion)
-	_fields.care_mode.toggled.connect(_toggle_care)
-	for key in ["haptics", "reduce_motion"]:
-		_fields[key].toggled.connect(func(_pressed: bool): _preview_accessibility())
+	var play_fields := _section_card(match_cols, "理牌与对局习惯")
 	_option(play_fields, "拿牌动作", "draw_style", ["A", "B", "随机"], ["a", "b", "random"], profile.draw_style)
 	_option(play_fields, "花色顺序", "suit_order", ["万 · 条 · 筒", "万 · 筒 · 条", "条 · 万 · 筒", "条 · 筒 · 万", "筒 · 万 · 条", "筒 · 条 · 万"], SUIT_ORDERS, profile.suit_order)
 	_option(play_fields, "理牌优先", "hand_priority", ["多张优先", "大牌优先"], ["multiple", "pattern"], profile.hand_priority)
@@ -137,6 +116,38 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	_slider(voice_fields, "报牌音量", "voice_volume", profile.voice_volume)
 	_slider(voice_fields, "麦克风音量", "microphone_gain", profile.microphone_gain)
 	_slider(voice_fields, "听筒音量", "speaker_gain", profile.speaker_gain)
+
+	# 页签 3：显示与关怀（界面缩放、画质帧率与无障碍关怀）
+	var display_page := _page("显示与关怀", "display_care")
+	_build_scale_row(display_page, profile.get("ui_scale", 0))
+	var display_cols := HBoxContainer.new()
+	display_cols.add_theme_constant_override("separation", 14)
+	display_cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	display_page.add_child(display_cols)
+
+	var display_fields := _section_card(display_cols, "画面与性能")
+	var skin := _option(display_fields, "牌面样式", "tile_skin", ["经典", "清晰牌面", "色弱友好"],
+		["classic", "clear", "colorblind"], profile.get("tile_skin", "classic"))
+	skin.item_selected.connect(func(index: int): tile_skin_changed.emit(str(skin.get_item_metadata(index))))
+	var qualities := UI.MotionFX.MotionConfig.QUALITY_LABELS
+	_option(display_fields, "画质", "quality", qualities.values(), qualities.keys(), profile.quality)
+	var fps_option := _option(display_fields, "帧率上限", "fps_cap", [], [], profile.fps_cap)
+	_fill_fps_options(profile.fps_cap)
+	_toggle(display_fields, "智能降帧", "smart_fps", profile.smart_fps)
+	_toggle(display_fields, "清晰优先", "clear_priority", profile.clear_priority)
+	fps_option.item_selected.connect(func(index: int):
+		_requested_fps_cap = int(fps_option.get_item_metadata(index))
+		_preview_performance())
+	for id in ["smart_fps", "clear_priority"]:
+		_fields[id].toggled.connect(func(_pressed: bool): _preview_performance())
+
+	var care_fields := _section_card(display_cols, "关怀与操作反馈")
+	_toggle(care_fields, "关怀模式", "care_mode", profile.care_mode)
+	_toggle(care_fields, "触觉反馈", "haptics", profile.haptics)
+	_toggle(care_fields, "减少动效", "reduce_motion", profile.reduce_motion)
+	_fields.care_mode.toggled.connect(_toggle_care)
+	for key in ["haptics", "reduce_motion"]:
+		_fields[key].toggled.connect(func(_pressed: bool): _preview_accessibility())
 
 	_error = UI.label("", 15, Color("#ffb2a4"))
 	_error.set_meta("page_label", "设置保存提示")

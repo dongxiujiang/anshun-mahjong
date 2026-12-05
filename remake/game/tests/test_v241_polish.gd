@@ -129,7 +129,6 @@ func _run() -> void:
 		},
 	}
 	sv.show_result(settlement, "solo", func(): pass, func(): pass, null, true)
-	sv._details_button.pressed.emit()
 	await process_frame
 	var texts := PackedStringArray()
 	for lbl in sv.find_children("*", "Label", true, false):

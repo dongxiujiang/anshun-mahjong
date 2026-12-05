@@ -234,11 +234,12 @@ func run() -> void:
 			else:
 				check(reason.get_child(0).text == "上局流局", "carry-only round shows previous draw reason")
 			var rect: Rect2 = panel.get_global_rect()
-			check(panel._headings[1].get_child(2).get_children().map(func(node):return node.text) == ["上","对","下"], "the old net header is replaced by three aligned payment columns")
+			check(panel._headings[1].get_child(2).get_children().map(func(node):return node.text) == ["上","对","下","合计"], "the header shows three payment columns and the total")
 			for index in 4:
 				var owner: int = [viewer,posmod(viewer+1,4),posmod(viewer+2,4),posmod(viewer-1,4)][index]
 				var matrix: Array = app._view.settlement.ledger.pairwise
 				var expected := [posmod(owner+1,4),posmod(owner+2,4),posmod(owner-1,4)].map(func(other_seat):return Result.delta_text(int(matrix[owner][other_seat])))
+				expected.append(Result.delta_text(int(app._view.settlement.ledger.deltas[owner])))
 				check(panel._rows_info[index].score.get_children().map(func(node):return node.text) == expected, "each rendered row uses its own position rather than the viewer's position for the three payments")
 			check(app._settlement_area.grow(1).encloses(rect) and app._safe.get_global_rect().grow(1).encloses(rect), "settlement stays in fixed centered area inside safe bounds (viewer=%d white=%d area=%s rect=%s)" % [viewer, white, app._settlement_area, rect])
 			var labels: Array = panel.find_children("*", "Label", true, false).map(func(n): return n.text)
