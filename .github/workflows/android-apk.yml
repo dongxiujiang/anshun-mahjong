@@ -140,7 +140,6 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
           output="build/android-apk"
@@ -151,8 +150,26 @@ jobs:
             signing_key="$(mktemp)"
             trap 'rm -f -- "$signing_key"' EXIT
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode >"$signing_key"
+            if ! signing_alias="$(
+              keytool -J-Duser.language=en -J-Duser.country=US -list -v \
+                -keystore "$signing_key" -storepass:env ANDROID_KEYSTORE_PASSWORD |
+              awk -v expected="$RELEASE_CERT_SHA256" '
+                /^Alias name: / { alias = substr($0, 13); private_key = 0 }
+                /^Entry type: PrivateKeyEntry$/ { private_key = 1 }
+                private_key && $1 == "SHA256:" {
+                  fingerprint = tolower($2)
+                  gsub(/:/, "", fingerprint)
+                  if (fingerprint == expected) { print alias; matches++ }
+                  private_key = 0
+                }
+                END { if (matches != 1) exit 1 }
+              '
+            )"; then
+              echo "::error::The Android keystore must contain one private key with the existing release certificate."
+              exit 1
+            fi
             apksigner="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner"
-            "$apksigner" sign --ks "$signing_key" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            "$apksigner" sign --ks "$signing_key" --ks-key-alias "$signing_alias" \
               --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out "$output/$APK_NAME.apk" "$RUNNER_TEMP/full-unsigned.apk"
             signature="$("$apksigner" verify --print-certs "$output/$APK_NAME.apk")"
             grep -Fx "Signer #1 certificate SHA-256 digest: $RELEASE_CERT_SHA256" <<<"$signature"
