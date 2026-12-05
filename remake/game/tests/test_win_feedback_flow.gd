@@ -69,9 +69,6 @@ func _case(self_draw:bool)->void:
 		reveal._continue_button.pressed.emit()
 		await process_frame
 	check(app._round_projection.phase=="settled" and app._screen=="settlement" and not app._flip_reveal.visible,"settlement screen appears cleanly right after flip chicken reveal completes")
-	app._frame.get_child(0)._footer.get_child(0).pressed.emit()
-	check(is_instance_valid(app._leave_overlay) and app._screen == "settlement", "settlement leave waits for confirmation")
-	app._dismiss_leave(true)
 	if flip_tile.is_empty():
 		check(app._win_feedback.visible and app._win_feedback._title.text==("自摸" if self_draw else "胡"),"real finish event triggers the matching reference-style presentation")
 	var facts:=JSON.stringify(game.export_authority())
@@ -86,7 +83,10 @@ func _case(self_draw:bool)->void:
 	check(JSON.stringify(game.export_authority())==facts,"feedback leaves the completed game and scoring facts untouched")
 	tween.custom_step(2)
 	check(not app._win_feedback.visible,"real game feedback retires completely")
-	app._back_home();check(await Retire.release_app(app,self),"game and audio processes retire after the scenario")
+	app._frame.get_child(0)._footer.get_child(0).pressed.emit()
+	var leave_finished := await _until(func(): return app._screen == "connect" or is_instance_valid(app._leave_overlay))
+	check(leave_finished and app._screen == "connect" and not is_instance_valid(app._leave_overlay), "settlement leave returns directly to the lobby without confirmation")
+	check(await Retire.release_app(app,self),"game and audio processes retire after the scenario")
 func _run()->void:
 	root.size=Vector2i(1280,720)
 	await _case(true);await _case(false)

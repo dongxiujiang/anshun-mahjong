@@ -213,7 +213,7 @@ func _run() -> void:
 	check(find_button(app, "更新") != null, "lobby update button exists")
 	app._open_settings()
 	var panel = app._room_settings_panel
-	check(panel.tabs.get_tab_count() == 2 and panel.tabs.get_tab_title(0) == "对局" and panel.tabs.get_tab_title(1) == "声音", "settings keeps exactly two approved tabs")
+	check(panel.tabs.get_tab_count() == 3 and panel.tabs.get_tab_title(0) == "对局" and panel.tabs.get_tab_title(1) == "声音" and panel.tabs.get_tab_title(2) == "显示与关怀", "settings keeps the three approved tabs")
 	check(find_button(panel, "检查更新") != null, "settings header update button exists")
 	app._open_update_dialog()
 	app._go_back()

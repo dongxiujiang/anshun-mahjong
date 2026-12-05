@@ -1335,7 +1335,7 @@ func _notification(what: int) -> void:
 
 
 func _waiting_for_foreground() -> bool:
-	return _table_recovery != TableRecovery.NONE or (not _view.is_empty() and _client.waiting_for_foreground_view())
+	return _table_recovery != TableRecovery.NONE or (_mode == "online" and not _view.is_empty() and _client.waiting_for_foreground_view())
 
 
 func _cancel_table_input() -> void:

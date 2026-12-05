@@ -14,7 +14,7 @@ func _run() -> void:
 	if not panel.has_method("show_operation_reminder"):
 		await AudioRetirement.release_app(app,self);DirAccess.remove_absolute(path)
 		print("Settings overlay: %d checks, %d failures"%[checks,failures]);quit(1);return
-	check(panel.tabs.get_tab_count()==2 and panel.tabs.get_tab_title(0)=="对局" and panel.tabs.get_tab_title(1)=="声音","settings has exactly the approved two pages")
+	check(panel.tabs.get_tab_count()==3 and panel.tabs.get_tab_title(0)=="对局" and panel.tabs.get_tab_title(1)=="声音" and panel.tabs.get_tab_title(2)=="显示与关怀","settings has the three approved pages")
 	check(app._board.visible and app._table.visible,"settings retains the actual table behind its panel")
 	check(not app._table.is_processing_input() and not app._table.is_processing_unhandled_input(),"settings blocks table input")
 	check(host._paused_at>=0,"solo settings pause the authority")
