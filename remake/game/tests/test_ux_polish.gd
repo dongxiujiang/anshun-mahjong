@@ -342,19 +342,13 @@ func _test_main_controls(app, real_view: Dictionary, ids: Array) -> void:
 		table._render(false)
 		_check(not app._ting_overlay._drag_hint.visible, "canceling table input hides the upward gesture hint")
 
-	var banner: PanelContainer = app._auto_play_banner
-	var cancel: Button = app._auto_play_cancel
 	var nav: Button = app._auto_play_button
 	var leave: Button = app._hud_controls.leave
-	_check(leave.get_theme_stylebox("normal").border_color == Color("#8c4a50") and not app._hud_controls.values().has(banner), "leave keeps its HUD slot and has a distinct red border")
-	_check(not banner.visible and not nav.has_theme_stylebox_override("normal"), "manual play starts with the banner hidden and default navigation style")
+	_check(leave.get_theme_stylebox("normal").border_color == Color("#8c4a50"), "leave keeps its red border")
 	nav.pressed.emit()
-	_check(app._auto_play_active() and banner.is_visible_in_tree() and nav.text == "取消代打", "delegation shows the shortcut and updates the existing button")
-	_check(banner.find_children("*", "Label", true, false)[0].text == "AI 代打中" and nav.has_theme_stylebox_override("normal"), "banner names the active mode and marks the nav button")
+	_check(app._auto_play_active() and nav.text == "代打中 · 取消" and nav.theme_type_variation == &"PrimaryButton", "the navigation button shows delegation and offers cancellation")
 	for frame in 3: await process_frame
-	var center := cancel.get_global_rect().get_center()
-	_check(cancel.text == "取消代打" and cancel.size.y >= 96 and is_equal_approx(banner.get_global_rect().get_center().x, app._safe.get_global_rect().get_center().x),
-		"a large cancel button sits in the centered banner")
+	var center := nav.get_global_rect().get_center()
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
@@ -363,10 +357,10 @@ func _test_main_controls(app, real_view: Dictionary, ids: Array) -> void:
 		event.position = center
 		event.global_position = center
 		root.push_input(event, true)
-	_check(not app._auto_play_active() and not banner.visible and not nav.has_theme_stylebox_override("normal"), "clicking the banner restores manual play and original styling")
+	_check(not app._auto_play_active() and nav.text == "AI代打" and nav.theme_type_variation == &"", "clicking the navigation button restores manual play and original styling")
 	nav.pressed.emit()
 	app._show("settings")
-	_check(not banner.visible and app._auto_play_active(), "the banner is hidden away from the playing screen")
+	_check(not nav.is_visible_in_tree() and app._auto_play_active(), "the banner is hidden away from the playing screen")
 	app._show("play")
 	app._refresh_hud()
 	nav.pressed.emit()
@@ -436,7 +430,7 @@ func _test_action_clearance() -> void:
 		_check(names == ["win", "kong", "pong", "pass"], "response order is always win, kong, pong, pass")
 		var win_button: Button = app._buttons.get_child(0)
 		var pong_button: Button = app._buttons.get_child(2)
-		_check(win_button.size.y >= 114 and pass_button.size.y >= 86 and pass_button.position.x - pong_button.get_rect().end.x >= 28,
+		_check(win_button.size.y >= 70 and pass_button.size.y >= 58 and pass_button.position.x - pong_button.get_rect().end.x >= 28,
 			"winning and passing retain their size and separated hot zones")
 		_check(app._response_preview.visible and app._response_tile_face.texture == TileArt.face(matching.value), "the enlarged face shows the actual response tile")
 		_check(app._table.tiles[matching.id].material_override == TileArt.highlight_material("match"), "matching concealed tiles light up for pong or kong")
@@ -468,7 +462,7 @@ func _test_action_clearance() -> void:
 	app._teaching_enabled = true
 	app._receive_teaching({"action":"win", "tile_id":response_id, "prompt_id":view.prompt_id, "message":"这张牌可以胡。", "reasons":["已经成牌，直接胡牌收分", "另一条理由"],
 		"room_instance_id":room.room_instance_id, "round_number":room.round_number})
-	_check(app._teaching_advice.visible and app._teaching_status.text.split("\n").size() == 2 and app._teaching_status.get_theme_font_size("font_size") >= 27,
+	_check(app._teaching_advice.visible and app._teaching_status.text.split("\n").size() == 2 and app._teaching_status.get_theme_font_size("font_size") >= 16,
 		"coach displays one readable conclusion and one reason")
 	_check(app._buttons.get_child(0).recommended and not app._buttons.get_child(-1).recommended, "Only the recommended action receives the star")
 	app._teaching_enabled = false
@@ -586,10 +580,10 @@ func _test_settlement() -> void:
 			"summary shows all four signed seat deltas in table order")
 		_check(not panel._details.visible and cards.all(func(card): return rect.encloses(card.get_global_rect())),
 			"default summary fits all four score cards")
-		_check(panel._headings[0].get_child_count() == 3 and panel.next_button.size.y == 114.0
-			and panel._footer.get_child(0).size.y == 86.0 and panel.next_button.theme_type_variation == &"PrimaryButton"
+		_check(panel._headings[0].get_child_count() == 3 and panel.next_button.size.y >= 48.0
+			and panel._footer.get_children().all(func(b): return b.size.y == panel.next_button.size.y) and panel.next_button.theme_type_variation == &"PrimaryButton"
 			and panel.next_button.position.x > panel._footer.get_child(0).position.x,
-			"gold next-round button is the largest and occupies the opposite end from leave")
+			"gold next-round button shares the row height and occupies the opposite end from leave")
 		panel._fade_in.custom_step(0.1801)
 		_check(is_equal_approx(panel.modulate.a, 1.0) and panel.get_global_rect() == rect, "0.18-second fade leaves the panel rect stable")
 		panel._details_button.pressed.emit()

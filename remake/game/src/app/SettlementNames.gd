@@ -1,7 +1,6 @@
 extends Control
 
 const Badge := preload("res://src/app/PlayerBadge.gd")
-const Result := preload("res://src/app/SettlementView.gd")
 var badges: Array[Badge] = []
 
 func _init() -> void:
@@ -27,13 +26,12 @@ func show_result(result: Dictionary, viewer: int) -> void:
 		member.score = result.scores[seat]
 		var badge := badges[position]
 		badge.show_player(member, PackedStringArray(), false,
-			{"seat": seat, "player_id": member.player_id}, false)
+			{"seat": seat, "player_id": member.player_id}, false, int(result.ledger.deltas[seat]))
 		var meta: Dictionary = result.get("round_meta", {})
 		var is_dealer: bool = seat == int(meta.get("dealer_seat", meta.get("dealer", -1)))
 		var players_meta: Array = result.get("players", [])
 		var is_ready: bool = seat < players_meta.size() and bool(players_meta[seat].get("ready", false))
 		badge.set_role_seals(is_dealer, is_ready)
-		badge.score_label.text = "%d 分 %s" % [int(member.score), Result.delta_text(int(result.ledger.deltas[seat]))]
 		badge.set_mic_active(false)
 		badge.tooltip_text = "本局结束时的累计分与本局增减"
 

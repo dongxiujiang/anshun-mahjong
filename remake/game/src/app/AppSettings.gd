@@ -37,7 +37,6 @@ const DEFAULTS := {
 	"difficulty": "medium",
 	"seat_difficulties": [[], [], [], []],
 	"quality": "soft_smooth",
-	"power_save": false,
 	"quality_manual": false,
 	"directory_url": "",
 	"update_manifest_url": "",
@@ -70,6 +69,8 @@ func _init(path: String = "user://dongxiu-preferences-v1.cfg") -> void:
 			var value = saved.get_value("profile", key, DEFAULTS[key])
 			if _valid(key, value):
 				_profile[key] = value
+		if saved.get_value("profile", "power_save", false) == true:
+			_profile.fps_cap = 30
 		if _profile.care_mode:
 			_care_restore = care_snapshot(saved.get_value("private", "care_restore", {}), DEFAULTS)
 		var identity = saved.get_value("private", "player_id", "")
@@ -193,7 +194,7 @@ static func _valid(key: String, value) -> bool:
 			return value is Array and value.size() == 3 and Catalog.SUITS.all(func(suit): return value.has(suit))
 		"hand_priority":
 			return value in ["multiple", "pattern"]
-		"novice", "music", "microphone", "voice_enabled", "effects_enabled", "teaching_enabled", "smart_hints", "power_save", "quality_manual", \
+		"novice", "music", "microphone", "voice_enabled", "effects_enabled", "teaching_enabled", "smart_hints", "quality_manual", \
 		"care_mode", "clear_priority", "smart_fps", "haptics", "reduce_motion":
 			return value is bool
 		"ui_scale":

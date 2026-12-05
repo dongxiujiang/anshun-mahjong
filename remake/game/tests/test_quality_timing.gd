@@ -29,6 +29,8 @@ func _run() -> void:
 		check(button.get_combined_minimum_size() == Vector2(90, 90) and button._has_point(Vector2(45, 45)) and not button._has_point(Vector2.ZERO), "switching artwork preserves the action footprint and hit shape")
 		var menu := UI.menu_theme()
 		check(is_equal_approx(menu.get_stylebox("normal", "PrimaryButton").get_margin(SIDE_LEFT), 12.0), "menu art retains the existing text inset")
+		var primary := menu.get_stylebox("normal", "PrimaryButton") as StyleBoxFlat
+		check(primary != null and primary.bg_color == Color("#e5b459") and menu.get_color("font_color", "PrimaryButton").get_luminance() < 0.15, "gold primary and dark text in every quality")
 		if Motion.is_soft(quality):
 			check(menu.get_stylebox("normal", "Button") is StyleBoxTexture, "custom artwork is used by ordinary buttons")
 			check(Motion.value("fx", "win_particles", -1, quality) == 0, "new visual feedback bypasses legacy particles")

@@ -10,10 +10,10 @@ const LABELS := {
 	"win/portrait": "胡牌效果 · 人物", "win/title": "胡牌效果 · 文字", "win/names": "胡牌效果 · 玩家名",
 	"settlement": "结算面板", "next_round": "下一局按钮",
 }
-const RESPONSE_SIZE := Vector2(432, 114)
+const RESPONSE_SIZE := Vector2(304, 70)
 const RESPONSE_SLOTS := {
-	"win": Rect2(0, 0, 114, 114), "self_win": Rect2(0, 0, 114, 114),
-	"kong": Rect2(130, 14, 86, 86), "pong": Rect2(232, 14, 86, 86), "pass": Rect2(346, 14, 86, 86),
+	"win": Rect2(0, 0, 70, 70), "self_win": Rect2(0, 0, 70, 70),
+	"kong": Rect2(84, 6, 58, 58), "pong": Rect2(158, 6, 58, 58), "pass": Rect2(246, 6, 58, 58),
 }
 
 static func valid(items: Variant, page: bool = false) -> bool:

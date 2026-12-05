@@ -322,7 +322,7 @@ static func constrain_settlement(app) -> void:
 	var target_w := clampf(safe_rect.size.x * 0.54 * zoom, minf(500.0, available_w), minf(720.0 * zoom, available_w))
 	var width := maxf(min_w, target_w)
 	var max_h := maxf(180.0, minf(safe_rect.size.y * 0.52, bottom_limit - top_limit))
-	panel.fit_detail_height(max_h * zoom)
+	panel.fit_detail_height(max_h)
 	var natural_h := panel.content_height()
 	var factor := minf(1.0, minf(available_w / maxf(1.0, width), max_h / maxf(1.0, natural_h)))
 	panel.custom_minimum_size = Vector2(width, natural_h)

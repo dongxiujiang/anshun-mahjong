@@ -14,7 +14,7 @@ const PANEL := Color("#132b24")
 const PANEL_LIGHT := Color("#1c3a30")
 const BORDER := Color("#4c7462")
 const ACCENT := Color("#b63c2f")
-const UI_SCALES := [1.0, 1.25, 1.5]
+const UI_SCALES := [1.0, 1.12, 1.22]
 const BASE_FONT_META := &"ui_base_font_size"
 const BASE_BUTTON_META := &"ui_base_button_height"
 
@@ -34,9 +34,32 @@ static func apply_control_scale(control: Control, factor: float) -> void:
 		if factor != 1.0 or control.has_meta(BASE_BUTTON_META):
 			control.set_meta(BASE_BUTTON_META, height if factor != 1.0 else null)
 			control.custom_minimum_size.y = ceilf(height * factor)
+	for key in ["separation", "h_separation", "v_separation"]:
+		if control.has_theme_constant_override(key):
+			var meta := "ui_base_" + str(key)
+			var base := int(control.get_meta(meta, control.get_theme_constant(key)))
+			control.set_meta(meta, base)
+			control.add_theme_constant_override(key, roundi(base * factor))
+	if control is Button or control is PanelContainer:
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus", "panel"]:
+			if control.has_theme_stylebox_override(state):
+				var box := control.get_theme_stylebox(state)
+				var base: StyleBox = box.get_meta(&"ui_unscaled_box", box)
+				if factor != 1.0 or box != base:
+					control.add_theme_stylebox_override(state, _scaled_box(base, factor))
 	for child in control.get_children():
 		if child is Control and not child is SubViewportContainer:
 			apply_control_scale(child, factor)
+
+
+static func _scaled_box(base: StyleBox, factor: float) -> StyleBox:
+	if factor == 1.0:
+		return base
+	var scaled := base.duplicate() as StyleBox
+	scaled.set_meta(&"ui_unscaled_box", base)
+	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		scaled.set_content_margin(side, roundf(base.get_margin(side) * factor))
+	return scaled
 
 
 static func build(level: int = 0) -> Theme:
@@ -70,9 +93,14 @@ static func build(level: int = 0) -> Theme:
 	result.set_color("font_pressed_color", "CheckButton", GOLD_BRIGHT)
 	result.add_type("PrimaryButton")
 	result.set_type_variation("PrimaryButton", "Button")
-	result.set_stylebox("normal", "PrimaryButton", elevated_card(ACCENT, 11, 14, Color("#e08762"), 1, 4))
-	result.set_stylebox("hover", "PrimaryButton", elevated_card(Color("#c94a3b"), 11, 14, GOLD_BRIGHT, 1, 5))
-	result.set_stylebox("pressed", "PrimaryButton", card(Color("#8e2a20"), 11, 14, GOLD, 1))
+	result.set_stylebox("normal", "PrimaryButton", elevated_card(Color("#e5b459"), 13, 12, Color("#ffe195"), 1, 5))
+	result.set_stylebox("hover", "PrimaryButton", elevated_card(Color("#f0c26b"), 13, 12, Color("#fff0be"), 1, 6))
+	result.set_stylebox("pressed", "PrimaryButton", card(Color("#c4933f"), 13, 12, Color("#ffe195"), 1))
+	result.set_stylebox("hover_pressed", "PrimaryButton", result.get_stylebox("pressed", "PrimaryButton"))
+	result.set_stylebox("disabled", "PrimaryButton", card(Color("#bba373"), 13, 12, Color("#cab58c"), 1))
+	result.set_color("font_disabled_color", "PrimaryButton", Color("#403b30"))
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		result.set_color(key, "PrimaryButton", Color("#212417"))
 	result.set_stylebox("normal", "LineEdit", card(Color("#0c1d18"), 10, 12, Color("#45695a"), 1))
 	result.set_stylebox("focus", "LineEdit", card(Color("#10241e"), 10, 12, GOLD, 2))
 	result.set_color("font_color", "LineEdit", INK)
@@ -92,7 +120,7 @@ static func build(level: int = 0) -> Theme:
 	result.set_stylebox("grabber_area_highlight", "HSlider", card(Color("#e6bc66"), 4, 4, GOLD_BRIGHT, 1))
 	if MotionFX.MotionConfig.is_soft():
 		result.set_meta("soft_finish", MotionFX.MotionConfig.current_quality)
-		for kind in ["Button", "OptionButton", "CheckButton", "PrimaryButton"]:
+		for kind in ["Button", "OptionButton", "CheckButton"]:
 			for state in result.get_stylebox_list(kind):
 				var box := result.get_stylebox(state, kind) as StyleBoxFlat
 				if not box or state == &"focus": continue
@@ -102,6 +130,13 @@ static func build(level: int = 0) -> Theme:
 					&"pressed": tint = Color("#c2c8b0")
 					&"disabled": tint = Color("#85928d")
 				result.set_stylebox(state, kind, Finish.slip(MotionFX.MotionConfig.current_quality, box.get_content_margin(SIDE_LEFT), tint))
+	var factor := scale_factor(level)
+	if factor != 1.0:
+		for kind in result.get_type_list():
+			for key in result.get_stylebox_list(kind):
+				result.set_stylebox(key, kind, _scaled_box(result.get_stylebox(key, kind), factor))
+		for kind in ["VBoxContainer", "HBoxContainer"]:
+			result.set_constant("separation", kind, roundi(10 * factor))
 	return result
 
 
@@ -135,16 +170,6 @@ static func label(message: String = "", font_size: int = 19, color: Color = INK)
 
 static func menu_theme(level: int = 0) -> Theme:
 	var result := build(level)
-	result.set_stylebox("normal", "PrimaryButton", elevated_card(Color("#e5b459"), 13, 12, Color("#ffe195"), 1, 5))
-	result.set_stylebox("hover", "PrimaryButton", elevated_card(Color("#f0c26b"), 13, 12, Color("#fff0be"), 1, 6))
-	result.set_stylebox("pressed", "PrimaryButton", card(Color("#c4933f"), 13, 12, Color("#ffe195"), 1))
-	if MotionFX.MotionConfig.is_soft():
-		for key in ["normal", "hover", "pressed"]:
-			var tint := Color("#e2c7a3") if key == "pressed" else Color.WHITE
-			result.set_stylebox(key, "PrimaryButton", Finish.slip(MotionFX.MotionConfig.current_quality, 12, tint))
-	for state in ["normal", "hover", "pressed", "focus"]:
-		var key: String = "font_color" if state == "normal" else "font_" + str(state) + "_color"
-		result.set_color(key, "PrimaryButton", Finish.PEARL if MotionFX.MotionConfig.is_soft() else Color("#1b251c"))
 	result.set_meta("lobby_art", true)
 	return result
 
@@ -161,7 +186,10 @@ static func button(message: String, callback: Callable, primary: bool = false) -
 
 
 static func focus_later(control: Control) -> void:
-	(func():
-		if is_instance_valid(control) and not control.is_queued_for_deletion() and control.is_inside_tree() and control.is_visible_in_tree() and control.get_focus_mode_with_override() != Control.FOCUS_NONE:
-			control.grab_focus()
-	).call_deferred()
+	_focus_when_ready.call_deferred(weakref(control))
+
+
+static func _focus_when_ready(target: WeakRef) -> void:
+	var control: Control = target.get_ref()
+	if is_instance_valid(control) and not control.is_queued_for_deletion() and control.is_inside_tree() and control.is_visible_in_tree() and control.get_focus_mode_with_override() != Control.FOCUS_NONE:
+		control.grab_focus()

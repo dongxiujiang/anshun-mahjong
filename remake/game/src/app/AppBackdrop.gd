@@ -3,6 +3,10 @@ extends Control
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const Finish := preload("res://src/presentation/TableFinish.gd")
 static var _jade_glow: GradientTexture2D
+var table_background := false:
+	set(value):
+		table_background = value
+		queue_redraw()
 var _detail: bool = MotionConfig.value("fx", "backdrop_detail")
 var _soft := false
 var _finish_panel: StyleBoxTexture
@@ -26,11 +30,11 @@ func _draw() -> void:
 	if size.x < 2.0 or size.y < 2.0:
 		return
 	var outer := Rect2(Vector2(10.0, 10.0), size - Vector2(20.0, 20.0))
-	if _soft:
+	if _soft and not table_background:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#2a3232") if not _detail else Color("#12222c"))
 		draw_style_box(_finish_panel, outer)
 		return
-	if not _detail:
+	if not _detail and not table_background:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#0b1c17"), true)
 		draw_rect(outer, Color(0.78, 0.64, 0.35, 0.18), false, 1.0)
 		return
@@ -50,6 +54,7 @@ func _draw() -> void:
 		_jade_glow.fill_to = Vector2(0.5, 1.0)
 		_jade_glow.gradient = ramp
 	draw_texture_rect(_jade_glow, Rect2(Vector2.ZERO, size), false)
+	if table_background: return
 	# 3. 底部轻微收暗压重，突出前景卡片层次
 	draw_rect(Rect2(0, size.y * 0.78, size.x, size.y * 0.22), Color(0.02, 0.06, 0.05, 0.28), true)
 	# 4. 极淡中式丝绸竖格暗纹（仅左右留白边缘）

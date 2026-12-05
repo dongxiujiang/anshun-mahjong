@@ -40,22 +40,21 @@ static func build(app) -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 20)
 	panel.add_child(content)
-	var title := UI.label("要离开房间吗？" if app._screen == "settlement" else "要离开本局吗？", 38)
+	var title := UI.label("要离开房间吗？" if app._screen == "settlement" else "要离开本局吗？", 26)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(title)
 	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 28)
+	actions.add_theme_constant_override("separation", 16)
 	content.add_child(actions)
 	var stay := UI.button("继续游戏", overlay.stay_requested.emit, true)
 	var leave := UI.button("确认离开", overlay.leave_requested.emit)
-	stay.custom_minimum_size = Vector2(196, 114)
-	leave.custom_minimum_size = Vector2(196, 86)
 	leave.add_theme_stylebox_override("normal", UI.card(Color("#60282e"), 13, 13, Color("#c67c7e"), 1))
 	leave.add_theme_stylebox_override("hover", UI.card(Color("#78353b"), 13, 13, Color("#e8a4a4"), 1))
 	leave.add_theme_stylebox_override("pressed", UI.card(Color("#4e2026"), 13, 13, Color("#c67c7e"), 1))
 	for button in [stay, leave]:
-		button.add_theme_font_size_override("font_size", 27)
-		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		button.custom_minimum_size = Vector2(156, 48)
+		button.add_theme_font_size_override("font_size", 19)
+		button.size_flags_vertical = Control.SIZE_FILL
 		actions.add_child(button)
 		button.focus_neighbor_top = button.get_path()
 		button.focus_neighbor_bottom = button.get_path()

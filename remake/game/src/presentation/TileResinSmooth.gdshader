@@ -2,6 +2,8 @@ shader_type spatial;
 
 // Preserve the approved source model's UV islands and engraved artwork.
 uniform sampler2D artwork : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D engraving : hint_normal, filter_linear_mipmap_anisotropic;
+uniform bool engraved_face = false;
 uniform bool printed = true;
 uniform bool face_dimmed = false;
 uniform vec4 ivory : source_color = vec4(0.98, 0.97, 0.92, 1.0);
@@ -21,6 +23,10 @@ void fragment() {
 	ROUGHNESS = mix(0.52, 0.34, green_back);
 	SPECULAR = mix(0.24, 0.38, green_back);
 
+	if (engraved_face && printed) {
+		NORMAL_MAP = texture(engraving, UV).rgb;
+		NORMAL_MAP_DEPTH = 0.46;
+	}
 
 	if (glow_amount > 0.001) {
 		EMISSION = glow_color * glow_amount * mix(0.38, 0.22, green_back);

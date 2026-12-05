@@ -24,7 +24,6 @@ var voice_label: Label
 var context := {}
 var _pressed_context := {}
 var _content: VBoxContainer
-var _padding := 6
 var _compact := false
 var _is_turn := false
 var _pulse_time := 0.0
@@ -184,12 +183,12 @@ func _apply_badge_style(lit: bool) -> void:
 
 func _fit_minimum() -> void:
 	var min_box := Vector2(106, 46) if _compact else Vector2(116, 48)
-	custom_minimum_size = (_content.get_combined_minimum_size() + Vector2.ONE * _padding * 2).max(min_box)
+	var inset := Vector2(_content.offset_left - _content.offset_right, _content.offset_top - _content.offset_bottom)
+	custom_minimum_size = (_content.get_combined_minimum_size() + inset).max(min_box)
 
 
 func set_compact() -> void:
 	_compact = true
-	_padding = 5
 	_content.offset_left = 6; _content.offset_right = -6; _content.offset_top = 4; _content.offset_bottom = -4
 	name_label.add_theme_font_size_override("font_size", 14); score_label.add_theme_font_size_override("font_size", 12)
 	_apply_badge_style(_is_turn)
@@ -202,7 +201,7 @@ func set_role_seals(is_dealer: bool, is_ready: bool) -> void:
 	_fit_minimum()
 
 
-func show_player(member: Dictionary, flags: PackedStringArray, is_turn: bool, target: Dictionary, interactive: bool) -> void:
+func show_player(member: Dictionary, flags: PackedStringArray, is_turn: bool, target: Dictionary, interactive: bool, delta: int = 0) -> void:
 	if context != target or not interactive:
 		cancel_press()
 	if context != target:
@@ -210,7 +209,11 @@ func show_player(member: Dictionary, flags: PackedStringArray, is_turn: bool, ta
 		set_voice_indicator(false, false, false, false)
 	context = target.duplicate()
 	name_label.text = member.nickname
-	score_label.text = "%d 分%s" % [int(member.score), " · " + " · ".join(flags) if not flags.is_empty() else ""]
+	score_label.text = "%d 分" % int(member.score)
+	if delta != 0:
+		score_label.text += " %+d" % delta
+	if not flags.is_empty():
+		score_label.text += " · " + " · ".join(flags)
 	if _is_turn != is_turn:
 		_is_turn = is_turn
 		_apply_badge_style(_is_turn)

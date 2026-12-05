@@ -363,7 +363,7 @@ static func is_detail(value: String = "") -> bool:
 	return normalize_quality(current_quality if value.is_empty() else value) == "detail"
 
 static func is_soft(value: String = "") -> bool:
-	return not clear_priority and SOFT_OVERRIDES.has(current_quality if value.is_empty() else value)
+	return SOFT_OVERRIDES.has(current_quality if value.is_empty() else value)
 
 static func section(category: String, quality_override: String = "") -> Dictionary:
 	var quality := current_quality if quality_override.is_empty() else preset_id(quality_override)
@@ -378,21 +378,25 @@ static func section(category: String, quality_override: String = "") -> Dictiona
 	return _reduced_sections[key]
 
 static func _base_section(category: String, quality: String) -> Dictionary:
-	if clear_priority:
-		var base := normalize_quality(quality)
-		if not _clear_presets.has(base):
-			var clear: Dictionary = PRESETS[base].duplicate(true)
-			for key in CLEAR_OVERRIDES: clear[key].merge(CLEAR_OVERRIDES[key], true)
-			_clear_presets[base] = clear
-		return _clear_presets[base].get(category, {})
+	var preset: Dictionary
 	if PRESETS.has(quality):
-		return PRESETS[quality].get(category, {})
-	if not _soft_presets.has(quality):
-		var preset: Dictionary = PRESETS[normalize_quality(quality)].duplicate(true)
-		for key in SOFT_OVERRIDES[quality]:
-			preset[key].merge(SOFT_OVERRIDES[quality][key], true)
-		_soft_presets[quality] = preset
-	return _soft_presets[quality].get(category, {})
+		preset = PRESETS[quality]
+	else:
+		if not _soft_presets.has(quality):
+			var soft: Dictionary = PRESETS[normalize_quality(quality)].duplicate(true)
+			for key in SOFT_OVERRIDES[quality]:
+				soft[key].merge(SOFT_OVERRIDES[quality][key], true)
+			_soft_presets[quality] = soft
+		preset = _soft_presets[quality]
+	if clear_priority and CLEAR_OVERRIDES.has(category):
+		var cache_key := quality + "/" + category
+		if not _clear_presets.has(cache_key):
+			var clear: Dictionary = preset[category].duplicate()
+			clear.merge(CLEAR_OVERRIDES[category], true)
+			_clear_presets[cache_key] = clear
+		return _clear_presets[cache_key]
+	return preset.get(category, {})
+
 
 static func value(category: String, key: String, fallback: Variant = null, quality_override: String = "") -> Variant:
 	return section(category, quality_override).get(key, fallback)

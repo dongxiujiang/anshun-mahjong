@@ -129,12 +129,6 @@ static func refresh_lobby_identity(app) -> void:
 
 
 
-static func _focus_when_ready(target: WeakRef) -> void:
-	var control: Control = target.get_ref()
-	if is_instance_valid(control) and control.is_visible_in_tree() and control.get_focus_mode_with_override() != Control.FOCUS_NONE:
-		control.grab_focus()
-
-
 static func _lobby_page(app) -> VBoxContainer:
 	var margin := MarginContainer.new()
 	margin.theme = menu_theme(app._ui_scale_level)
@@ -517,6 +511,7 @@ static func build_settings(app) -> void:
 	app._settings_draft.clear()
 	app._settings_care_draft = {}
 	settings_view.build(profile, app._can_edit_profile(), care_before)
+	settings_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(settings_view)
 	settings_view.check_update_requested.connect(app._open_update_dialog.bind(true))
 	settings_view.ui_scale_changed.connect(app._apply_ui_scale)
@@ -600,40 +595,18 @@ static func build_hud(app) -> void:
 	var nav = HBoxContainer.new()
 	app._navigation=nav
 	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	nav.add_theme_constant_override("separation", 6)
+	nav.add_theme_constant_override("separation", 14)
 	app._hud.add_child(nav)
-	nav.add_child(UI.button("设置", app._open_settings))
+	var settings_button := UI.button("设置", app._open_settings)
 	var leave_button := UI.button("离开", app._request_leave)
 	leave_button.add_theme_stylebox_override("normal", UI.card(Color("#2a1619e6"), 11, 12, Color("#8c4a50"), 1))
 	leave_button.add_theme_stylebox_override("hover", UI.card(Color("#3a1d21f2"), 11, 12, Color("#b55c63"), 1))
 	leave_button.add_theme_stylebox_override("pressed", UI.card(Color("#201012f2"), 11, 12, Color("#8c4a50"), 1))
 	leave_button.add_theme_color_override("font_hover_color", UI.INK)
 	nav.add_child(leave_button)
+	nav.add_child(settings_button)
 	app._auto_play_button = UI.button("AI代打", app._toggle_auto_play)
 	nav.add_child(app._auto_play_button)
-	var anchor := CenterContainer.new()
-	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	app._hud.add_child(anchor)
-	anchor.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	anchor.offset_top = 12
-	anchor.offset_bottom = 12
-	var banner := PanelContainer.new()
-	app._auto_play_banner = banner
-	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	banner.z_index = 12
-	banner.add_theme_stylebox_override("panel", UI.elevated_card(Color("#19392bf5"), 18, 10, UI.GOLD_BORDER, 2, 4))
-	var banner_row := HBoxContainer.new()
-	banner_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	banner_row.add_theme_constant_override("separation", 16)
-	banner.add_child(banner_row)
-	banner_row.add_child(UI.label("AI 代打中", 27, UI.GOLD_BRIGHT))
-	var cancel := UI.button("取消代打", app._toggle_auto_play)
-	app._auto_play_cancel = cancel
-	cancel.custom_minimum_size = Vector2(152, 96)
-	cancel.add_theme_font_size_override("font_size", 27)
-	banner_row.add_child(cancel)
-	banner.hide()
-	anchor.add_child(banner)
 	app._wall_pill = PanelContainer.new()
 	app._wall_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	app._wall_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -691,10 +664,12 @@ static func build_hud(app) -> void:
 	advice.add_theme_stylebox_override("panel", UI.card(Color("#122e26f5"), 12, 10, UI.GOLD_BORDER, 1))
 	advice.hide()
 	app._teaching_advice = advice
-	anchor.add_child(advice)
-	app._teaching_status = UI.label("", 27, UI.INK)
+	app._hud.add_child(advice)
+	advice.position = Vector2(6, 76)
+	advice.custom_minimum_size.x = 150
+	app._teaching_status = UI.label("", 16, UI.INK)
 	app._teaching_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	app._teaching_status.max_lines_visible = 2
+	app._teaching_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	advice.add_child(app._teaching_status)
 	app._sort_status = UI.label("", 16, UI.INK)
 	app._sort_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -734,7 +709,7 @@ static func build_hud(app) -> void:
 	app._buttons.add_theme_constant_override("separation",12)
 	var preview := PanelContainer.new()
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.add_theme_stylebox_override("panel", UI.card(Color("#142c24f5"), 10, 5, UI.GOLD_BORDER, 1))
+	preview.add_theme_stylebox_override("panel", UI.elevated_card(Color("#f3edda"), 6, 3, UI.GOLD_BORDER, 1, 3))
 	preview.hide()
 	app._response_preview = preview
 	app._buttons.add_child(preview, false, Node.INTERNAL_MODE_FRONT)
@@ -746,7 +721,7 @@ static func build_hud(app) -> void:
 	app._response_tile_face = face
 	app._buttons.resized.connect(app._queue_hud_layout)
 	app._buttons.minimum_size_changed.connect(app._queue_hud_layout)
-	app._hud_controls = {"settings": nav.get_child(0), "leave": nav.get_child(1), "auto_play": app._auto_play_button,
+	app._hud_controls = {"settings": settings_button, "leave": leave_button, "auto_play": app._auto_play_button,
 		"teaching": app._teaching_button, "restore": app._restore_button,
 		"clock": app._clock_face, "notice": app._table_message, "advice": advice, "actions": app._buttons,
 		"sorting":app._sort_button,"arrangement":app._sort_status}
@@ -767,7 +742,6 @@ static func build_settlement(app) -> void:
 	var record = app._record_controls() if not app.table_play_only and int(result.get("viewer_seat", -1)) >= 0 else null
 	var review_cb: Callable = app._settlement_review_callback()
 	final_view.show_result(result, app._mode, app._request_leave, app._prepare_next_round, record, app.table_play_only, app._toggle_settlement_peek, app._open_seat_picker, review_cb)
-	final_view._footer.add_theme_constant_override("separation", ceili(16.0 * UI.scale_factor(app._ui_scale_level)))
 	app._next_round_button = final_view.next_button
 	if app.table_play_only:
 		final_view.minimum_size_changed.connect(app._queue_hud_layout)
@@ -777,9 +751,9 @@ static func build_settlement(app) -> void:
 		var holder := MarginContainer.new()
 		app._safe.add_child(holder)
 		holder.add_child(app._peek_return_button)
-		holder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-		holder.offset_left = -62; holder.offset_right = 62
-		holder.offset_top = -54; holder.offset_bottom = -12
+		holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		holder.offset_left = -136; holder.offset_right = -8
+		holder.offset_top = 70; holder.offset_bottom = 116
 		holder.hide()
 	app._fit_settlement()
 	app._refresh_settlement_names()

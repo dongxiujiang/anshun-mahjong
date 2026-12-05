@@ -64,7 +64,7 @@ func _case(self_draw:bool)->void:
 		check(app._win_feedback.visible and app._win_feedback._title.text==("自摸" if self_draw else "胡"),"real finish event triggers the matching reference-style presentation")
 		var reveal = app._flip_reveal
 		check(reveal._hold_seconds == (3.5 if self_draw else 1.1), "care mode extends the flip hold")
-		check(reveal._continue_button.is_visible_in_tree() and reveal._continue_button.custom_minimum_size.y >= 86,
+		check(reveal._continue_button.is_visible_in_tree() and reveal._continue_button.custom_minimum_size.y >= 46,
 			"reveal keeps a reachable continue button")
 		reveal._continue_button.pressed.emit()
 		await process_frame

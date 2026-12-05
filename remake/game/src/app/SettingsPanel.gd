@@ -67,7 +67,6 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	profile_button.visible = can_edit_profile
 
 	tabs = TabContainer.new()
-	tabs.custom_minimum_size.y = 446
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(tabs)
 
@@ -85,7 +84,6 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	var skin := _option(look_fields, "牌面样式", "tile_skin", ["经典", "清晰牌面", "色弱友好"],
 		["classic", "clear", "colorblind"], profile.get("tile_skin", "classic"))
 	skin.item_selected.connect(func(index: int): tile_skin_changed.emit(str(skin.get_item_metadata(index))))
-	_toggle(look_fields, "省电帧率 (30 FPS)", "power_save", profile.get("power_save", false))
 	var qualities := UI.MotionFX.MotionConfig.QUALITY_LABELS
 	_option(look_fields, "画质", "quality", qualities.values(), qualities.keys(), profile.quality)
 	var fps_option := _option(look_fields, "帧率上限", "fps_cap", [], [], profile.fps_cap)
@@ -142,6 +140,7 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 
 	_error = UI.label("", 15, Color("#ffb2a4"))
 	_error.set_meta("page_label", "设置保存提示")
+	_error.hide()
 	add_child(_error)
 
 	var buttons := HBoxContainer.new()
@@ -190,7 +189,7 @@ func reset_values(profile: Dictionary, can_edit_profile: bool, care_before: Dict
 			field.value = profile[key]
 	_profile_button.visible = can_edit_profile
 	_apply_seat_difficulties_ui(profile.get("seat_difficulties", [[], [], [], []]))
-	_error.text = ""
+	show_error("")
 	tabs.current_tab = 0
 	UI.focus_later(_profile_button if can_edit_profile else _fields.table_theme)
 
@@ -232,14 +231,14 @@ func _build_scale_row(parent: VBoxContainer, level: int) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	parent.add_child(row)
-	row.add_child(UI.label("界面大小", 27, UI.GOLD))
+	row.add_child(UI.label("界面大小", 19, UI.GOLD))
 	var group := ButtonGroup.new()
 	for index in UI.UI_SCALES.size():
 		var button := UI.button(["标准", "大", "特大"][index], _select_ui_scale.bind(index))
 		button.toggle_mode = true
 		button.button_group = group
-		button.custom_minimum_size.y = 86
-		button.add_theme_font_size_override("font_size", 27)
+		button.custom_minimum_size.y = 46
+		button.add_theme_font_size_override("font_size", 19)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.set_pressed_no_signal(index == level)
 		row.add_child(button)
@@ -329,6 +328,7 @@ func show_operation_reminder(active: bool) -> void:
 
 func show_error(text: String) -> void:
 	_error.text = text
+	_error.visible = not text.is_empty()
 
 
 func apply_room(room: Dictionary, can_edit: bool) -> void:

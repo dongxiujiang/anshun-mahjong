@@ -396,12 +396,13 @@ func _rebuild_popup_tenpai(info: Dictionary) -> void:
 		_popup_tenpai_row.add_child(more)
 	var total := UI.label("余%d张" % int(info.total), 11, Color("#8ceec2"))
 	total.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	total.visible = waits.size() > 1
 	_popup_tenpai_row.add_child(total)
 
 
 func _mini_tile_chip(tile_value: String, remaining: int) -> VBoxContainer:
 	var chip := _tile_chip(tile_value, remaining)
-	chip.get_child(0).custom_minimum_size = Vector2(22, 30)
+	chip.get_child(0).custom_minimum_size = Vector2(27, 37)
 	chip.get_child(1).add_theme_font_size_override("font_size", 10)
 	return chip
 
@@ -413,7 +414,7 @@ func _tile_chip(tile_value: String, remaining: int) -> VBoxContainer:
 	col.add_theme_constant_override("separation", 1)
 	var card := PanelContainer.new()
 	card.mouse_filter = MOUSE_FILTER_IGNORE
-	card.custom_minimum_size = Vector2(28, 38)
+	card.custom_minimum_size = Vector2(34, 46)
 	card.add_theme_stylebox_override("panel", UI.card(Color("#f3ebd6"), 3, 2, Color("#cfb98b"), 1))
 	var tex := TileArt.face(tile_value)
 	if tex != null:
@@ -443,7 +444,8 @@ func _rebuild_badge(waits: Array, is_ready: bool) -> void:
 	lead.alignment = BoxContainer.ALIGNMENT_CENTER
 	lead.add_theme_constant_override("separation", 1)
 	lead.add_child(UI.label("报听中" if is_ready else "听牌中", 13, Color("#ffe39b")))
-	lead.add_child(UI.label("余 %d 张" % total, 12, Color("#8ceec2")))
+	if waits.size() > 1:
+		lead.add_child(UI.label("共 %d 张" % total, 12, Color("#8ceec2")))
 	_badge_box.add_child(lead)
 	var shown := mini(waits.size(), 5)
 	for i in shown:

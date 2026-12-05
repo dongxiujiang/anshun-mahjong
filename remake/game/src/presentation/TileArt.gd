@@ -1,6 +1,7 @@
 extends RefCounted
 ## The approved existing artwork and its original UVs are shared by the table and settlement icons.
 const ROOT := "res://assets/tiles/classic/"
+const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const RESIN = preload("res://src/presentation/TileResin.gdshader")
 const RESIN_SMOOTH = preload("res://src/presentation/TileResinSmooth.gdshader")
 const Themes = preload("res://src/presentation/TableTheme.gd")
@@ -73,8 +74,13 @@ static func apply_quality(value: String) -> void:
 		for key in params:
 			if params[key] != null:
 				mat.set_shader_parameter(key, params[key])
-		if _quality == "detail":
-			mat.set_shader_parameter("engraving", _engraving if _skin_id == "classic" else _flat_engraving)
+		_apply_engraving(mat)
+
+
+static func _apply_engraving(mat: ShaderMaterial) -> void:
+	mat.set_shader_parameter("engraving", _flat_engraving if _skin_id == "colorblind" else _engraving)
+	if _quality == "smooth":
+		mat.set_shader_parameter("engraved_face", _skin_id == "clear" or MotionConfig.clear_priority)
 
 
 static func apply_skin(id: String) -> void:
@@ -84,15 +90,14 @@ static func apply_skin(id: String) -> void:
 	_skin_artwork = load(SKINS[id]) if SKINS.has(id) else _artwork
 	_skin_id = id
 	_artwork_image = null
-	if _flat_engraving == null:
+	if id == "colorblind" and _flat_engraving == null:
 		# Accessible artwork has a different print position than the original engraved normal map.
 		var normal := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 		normal.fill(Color(0.5, 0.5, 1.0))
 		_flat_engraving = ImageTexture.create_from_image(normal)
 	for mat in [_visible_material, _dimmed_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
 		mat.set_shader_parameter("artwork", _skin_artwork)
-		if _quality == "detail":
-			mat.set_shader_parameter("engraving", _engraving if id == "classic" else _flat_engraving)
+		_apply_engraving(mat)
 	for icon in _faces.values():
 		icon.atlas = _skin_artwork
 	for value in _faces_sideways:

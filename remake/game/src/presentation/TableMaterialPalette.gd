@@ -58,7 +58,7 @@ static func apply_theme(table, table_theme_id: String, tile_back_id: String) -> 
 	TileArt.apply_back_theme(table._tile_back_id)
 	var spec: Dictionary = TableTheme.table_data(table._table_theme_id)
 	if table.camera.environment:
-		table.camera.environment.background_color = spec.bg
+		table.camera.environment.background_color = Color("#102b24")
 		table.camera.environment.ambient_light_color = spec.ambient
 		table.camera.environment.ambient_light_energy = spec.ambient_energy
 	if is_instance_valid(table._key_light):
@@ -81,26 +81,25 @@ static func apply_theme(table, table_theme_id: String, tile_back_id: String) -> 
 
 static func apply_quality(table) -> void:
 	var detailed := MotionConfig.is_detail(table.quality)
-	var soft_light := MotionConfig.is_soft(table.quality)
-	var decorative := detailed and not MotionConfig.clear_priority
+	var soft_light := MotionConfig.is_soft(table.quality) and not MotionConfig.clear_priority
 	var spec: Dictionary = TableTheme.table_data(table._table_theme_id)
 	if is_instance_valid(table._key_light):
 		table._key_light.shadow_enabled = detailed
 		table._key_light.shadow_opacity = 0.36
-		table._key_light.shadow_blur = 1.35
+		table._key_light.shadow_blur = 1.0 if MotionConfig.clear_priority else 1.35
 		table._key_light.directional_shadow_max_distance = 42.0
 		table._key_light.light_energy = spec.key_energy * (0.84 if detailed else 1.0)
 		if soft_light:
 			table._key_light.light_energy *= 0.72
 			table._key_light.shadow_opacity = 0.24
 	if is_instance_valid(table._rim_light):
-		table._rim_light.visible = decorative
-		table._rim_light.light_energy = 0.08 if decorative else 0.0
+		table._rim_light.visible = detailed
+		table._rim_light.light_energy = 0.08 if detailed else 0.0
 	if table._felt_material != null:
-		table._felt_material.set_shader_parameter("detail_mode", 1.0 if decorative else 0.0)
+		table._felt_material.set_shader_parameter("detail_mode", 1.0 if detailed else 0.0)
 	if table._wood_material != null:
-		table._wood_material.clearcoat_enabled = decorative
-		table._wood_material.clearcoat = 0.42 if decorative else 0.0
+		table._wood_material.clearcoat_enabled = detailed
+		table._wood_material.clearcoat = 0.42 if detailed else 0.0
 		table._wood_material.roughness = 0.28 if detailed else spec.wood_roughness
 		if soft_light:
 			table._wood_material.clearcoat = 0.18 if detailed else 0.0
@@ -111,13 +110,13 @@ static func apply_quality(table) -> void:
 			table._trim_material.roughness = 0.38 if detailed else 0.52
 	if table._corner_material != null:
 		table._corner_material.roughness = 0.14 if detailed else 0.28
-	TileArt.apply_quality("smooth" if MotionConfig.clear_priority else MotionConfig.normalize_quality(table.quality))
+	TileArt.apply_quality(MotionConfig.normalize_quality(table.quality))
 	if table.camera.environment:
-		table.camera.environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG if decorative else Environment.REFLECTION_SOURCE_DISABLED
-		table.camera.environment.tonemap_mode = Environment.TONE_MAPPER_ACES if decorative else Environment.TONE_MAPPER_LINEAR
+		table.camera.environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG if detailed else Environment.REFLECTION_SOURCE_DISABLED
+		table.camera.environment.tonemap_mode = Environment.TONE_MAPPER_ACES if detailed else Environment.TONE_MAPPER_LINEAR
 		# Keep detail exposure calm and eye-friendly (no glaring white tile faces under ACES).
-		table.camera.environment.tonemap_white = 2.4 if decorative else 1.0
-		table.camera.environment.tonemap_exposure = 0.63 if decorative else 1.0
+		table.camera.environment.tonemap_white = 2.4 if detailed else 1.0
+		table.camera.environment.tonemap_exposure = 0.63 if detailed else 1.0
 		table.camera.environment.ambient_light_energy = spec.ambient_energy * (0.82 if detailed else 1.0)
 		if soft_light:
 			table.camera.environment.ambient_light_energy *= 1.12

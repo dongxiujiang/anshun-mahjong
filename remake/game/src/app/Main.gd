@@ -133,7 +133,6 @@ var _auto_quality_timer: Timer
 var _original_fps_cap := Engine.max_fps
 var _fps_cap := 60
 var _smart_fps := true
-var _power_save_active := false
 var _haptics_enabled := true
 var _fps_throttled := false
 var _last_frame_activity := 0
@@ -163,6 +162,7 @@ var _leave_overlay: Control
 var _leave_focus: Control
 var _board_mouse_filter := Control.MOUSE_FILTER_STOP
 var _keyboard_height := 0
+var _poll_keyboard := false
 var _restoring := false
 enum TableRecovery { NONE, RETRYING, CLOSED }
 var _table_recovery := TableRecovery.NONE
@@ -201,8 +201,6 @@ var _wall_count_label: Label
 var _navigation: HBoxContainer
 var _teaching_button: Button
 var _auto_play_button: Button
-var _auto_play_banner: PanelContainer
-var _auto_play_cancel: Button
 var _auto_play_style_active := false
 var _teaching_status: Label
 var _teaching_advice: PanelContainer
@@ -427,6 +425,7 @@ func _setup_table() -> void:
 	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_board_world = SubViewport.new()
 	_board_world.own_world_3d = true
+	_board_world.transparent_bg = true
 	_board_world.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_board.add_child(_board_world)
 	_board_world.size_changed.connect(func():
@@ -523,7 +522,6 @@ func _apply_ui_scale(level: int) -> void:
 
 
 func _apply_display_preferences(profile: Dictionary) -> void:
-	_power_save_active = profile.power_save
 	_apply_performance(profile.fps_cap, profile.smart_fps, profile.clear_priority)
 	_apply_accessibility(profile.haptics, profile.reduce_motion)
 
@@ -540,6 +538,7 @@ func _apply_performance(fps_cap: int, smart_fps: bool, clear_priority: bool) -> 
 	var caps := MotionConfig.available_fps_caps(DisplayServer.screen_get_refresh_rate())
 	_fps_cap = 30 if caps.is_empty() else mini(fps_cap, caps.back())
 	_smart_fps = smart_fps
+	_keyboard_focus_changed(get_viewport().gui_get_focus_owner())
 	_wake_frame_rate()
 	if MotionConfig.set_clear_priority(clear_priority):
 		_apply_quality(MotionConfig.current_quality)
@@ -547,11 +546,10 @@ func _apply_performance(fps_cap: int, smart_fps: bool, clear_priority: bool) -> 
 func _wake_frame_rate() -> void:
 	_last_frame_activity = Time.get_ticks_msec()
 	_fps_throttled = false
-	var cap := 30 if _power_save_active else _fps_cap
-	if Engine.max_fps != cap: Engine.max_fps = cap
+	if Engine.max_fps != _fps_cap: Engine.max_fps = _fps_cap
 
 func _update_smart_fps(now: int) -> void:
-	if _screen != "play" or not _smart_fps or _power_save_active or _fps_cap <= 30: return
+	if _screen not in ["play", "settlement"] or not _smart_fps or _fps_cap <= 30: return
 	if not _active_touches.is_empty() or _mouse_dragging or _transition.active or _table.has_active_motion() \
 			or _dice.phase == "rolling" or _fx_stage.is_processing() or _win_feedback.visible or _flip_reveal.visible:
 		_wake_frame_rate()
@@ -571,7 +569,7 @@ func _sample_auto_quality() -> void:
 
 func _evaluate_auto_quality(samples: Array, is_mobile: bool) -> bool:
 	var profile := _settings.profile()
-	if not is_mobile or samples.is_empty() or profile.quality != "detail" or profile.quality_manual or profile.power_save:
+	if not is_mobile or samples.is_empty() or profile.quality != "detail" or profile.quality_manual or profile.fps_cap <= 30:
 		return false
 	var total := 0.0
 	for sample in samples:
@@ -692,8 +690,6 @@ func _show(screen: String) -> void:
 	if screen != "play":
 		_clear_tile_action()
 		_on_discard_drag_state_changed(false, false)
-		if is_instance_valid(_auto_play_banner):
-			_auto_play_banner.hide()
 		if is_instance_valid(_tutorial_overlay):
 			_tutorial_overlay.hide()
 	else:
@@ -720,7 +716,7 @@ func _show(screen: String) -> void:
 	_keyboard_focus_changed(get_viewport().gui_get_focus_owner())
 	if is_instance_valid(_auto_quality_timer):
 		_auto_quality_timer.stop()
-		if screen == "play" and OS.has_feature("mobile") and not _auto_quality_done and _settings.profile().quality == "detail" and not _settings.profile().quality_manual and not _settings.profile().power_save:
+		if screen == "play" and OS.has_feature("mobile") and not _auto_quality_done and _settings.profile().quality == "detail" and not _settings.profile().quality_manual and _settings.profile().fps_cap > 30:
 			_auto_quality_samples.clear()
 			_auto_quality_timer.start()
 	if OS.has_feature("mobile"):
@@ -747,7 +743,7 @@ func _show(screen: String) -> void:
 	var show_table := settings_over_table or screen in ["play", "settlement"] or (table_play_only and screen == "room") or (is_instance_valid(_transition) and _transition.active)
 	if screen != "play" and is_instance_valid(_teaching):
 		_teaching.cancel()
-	_backdrop.visible = screen != "play" and not (table_play_only and show_table)
+	_backdrop.table_background = show_table
 	_board.visible = show_table
 	if not _transition.active:
 		_board.modulate.a = 1.0
@@ -925,14 +921,17 @@ func _panel(width: float) -> VBoxContainer:
 	panel.add_theme_stylebox_override("panel", UI.elevated_card(Color("#102821f2"), 18, 22, Color("#b8954c"), 2,
 		12 if UI.MotionFX.MotionConfig.value("panel", "shadow_enabled") else 0))
 	_frame.add_child(panel)
-	var scroll:=ScrollContainer.new()
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus=true
-	panel.add_child(scroll)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 14)
 	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	scroll.add_child(content)
+	if _screen == "settings":
+		panel.add_child(content)
+	else:
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus = true
+		panel.add_child(scroll)
+		scroll.add_child(content)
 	_page_content=content
 	content.minimum_size_changed.connect(_fit_menu_panel)
 	_fit_menu_panel.call_deferred()
@@ -973,6 +972,7 @@ func _fit_menu_panel() -> void:
 		return
 	var width := _page_width * UI.scale_factor(_ui_scale_level)
 	var extent:=Vector2(minf(width,_safe.size.x),minf(_page_content.get_combined_minimum_size().y+56,_safe.size.y))
+	if _screen == "settings": extent.y = _safe.size.y - 12
 	if not _page_panel.custom_minimum_size.is_equal_approx(extent):_page_panel.custom_minimum_size=extent
 	_queue_hud_layout()
 
@@ -1043,11 +1043,13 @@ func _fit_profile_setup() -> void:
 
 
 func _keyboard_focus_changed(control: Control) -> void:
-	set_process(OS.has_feature("mobile") and (control is LineEdit or control is TextEdit or _keyboard_height > 0))
+	_poll_keyboard = OS.has_feature("mobile") and (control is LineEdit or control is TextEdit or _keyboard_height > 0)
+	set_process(_poll_keyboard or (_smart_fps and _fps_cap > 30 and _screen in ["play", "settlement"]))
 
 
 func _process(_delta: float) -> void:
 	_update_smart_fps(Time.get_ticks_msec())
+	if not _poll_keyboard: return
 	var height := DisplayServer.virtual_keyboard_get_height()
 	if height != _keyboard_height:
 		_keyboard_height = height
@@ -1648,7 +1650,7 @@ func _transition_finished(entering: bool) -> void:
 	_hud.visible = _screen=="play" and not table_layout_review
 	if _hud.visible:
 		_fade_in_hud()
-	_backdrop.visible = _screen != "play" and not table_play_only
+	_backdrop.table_background = _board.visible
 	_sync_foreground_controls()
 
 
@@ -1733,20 +1735,12 @@ func _refresh_hud() -> void:
 	var auto_play := _auto_play_active()
 	var active_round := phase in ["dealt", "turn", "response", "ready_draw"]
 	var auto_on := auto_play and active_round
-	_auto_play_button.text = "取消代打" if auto_play else "AI代打"
+	_auto_play_button.text = "代打中 · 取消" if auto_play else "AI代打"
 	_auto_play_button.disabled = (not active_round) or (_mode == "tutorial")
-	if is_instance_valid(_auto_play_banner):
-		_auto_play_banner.visible = _screen == "play" and auto_on
 	_teaching_advice.visible = _screen == "play" and _teaching_enabled and not auto_on and not _teaching_status.text.is_empty()
 	if _auto_play_style_active != auto_play:
 		_auto_play_style_active = auto_play
-		if auto_play:
-			_auto_play_button.add_theme_stylebox_override("normal", UI.card(Color("#59421e"), 11, 12, Color("#e6b85b"), 2))
-			_auto_play_button.add_theme_stylebox_override("hover", UI.card(Color("#705022"), 11, 12, Color("#ffe195"), 2))
-			_auto_play_button.add_theme_stylebox_override("pressed", UI.card(Color("#463216"), 11, 12, Color("#d9aa54"), 2))
-		else:
-			for state in ["normal", "hover", "pressed"]:
-				_auto_play_button.remove_theme_stylebox_override(state)
+		_auto_play_button.theme_type_variation = &"PrimaryButton" if auto_play else &""
 	if is_instance_valid(_wall_pill) and is_instance_valid(_wall_count_label):
 		var show_wall := phase in ["dealt", "turn", "response", "ready_draw"]
 		_wall_pill.visible = show_wall
@@ -2075,8 +2069,8 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 			button.custom_minimum_size = slot.size * factor
 			button.size = button.custom_minimum_size
 			button.position = slot.position * factor
-		_response_preview.size = Vector2(76, 106) * factor
-		_response_preview.position = Vector2(-92, 4) * factor
+		_response_preview.size = Vector2(40, 54) * factor
+		_response_preview.position = Vector2(-50, 7) * factor
 	else:
 		var area := capture_hud_item("actions")
 		var width: float = float(area.width) * _safe.size.x
@@ -2085,7 +2079,7 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 		var sep := 10 if count <= 4 else 8
 		var wanted: float = float(area.get("button_scale", 1)) * 90 * _safe.size.y / 692.0 if area.has("button_scale") else 90
 		var diameter := clampf(minf(wanted, minf(height, (width - (slots - 1) * sep) / slots)), 52.0, 120.0)
-		extent.y = maxf(diameter, 114.0) if buttons.any(func(button): return button.action in ["win", "self_win"]) else diameter
+		extent.y = maxf(diameter, 70.0) if buttons.any(func(button): return button.action in ["win", "self_win"]) else diameter
 		for button in buttons:
 			var side: float = extent.y if button.action in ["win", "self_win"] else diameter
 			button.custom_minimum_size = Vector2.ONE * side
@@ -2096,7 +2090,7 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 		_buttons.add_theme_constant_override("separation", sep)
 	_buttons.offset_right = -8
 	_buttons.offset_left = -8 - extent.x
-	_buttons.offset_bottom = -maxf(144, _safe.size.y * 0.23)
+	_buttons.offset_bottom = -_safe.size.y * 0.14
 	_buttons.offset_top = _buttons.offset_bottom - extent.y
 	if queue_layout:_queue_hud_layout()
 
@@ -2127,7 +2121,7 @@ func clear_hud_item(key:String) -> void:
 	_editable_items().erase(key)
 func _default_action_row() -> Dictionary:
 	var width:=minf(600,_safe.size.x-16)
-	return {"x":1-(8+width*0.5)/_safe.size.x,"y":1-(maxf(144,_safe.size.y*0.23)+45)/_safe.size.y,"scale":1.0,"width":width/_safe.size.x,"height":90/_safe.size.y}
+	return {"x":1-(8+width*0.5)/_safe.size.x,"y":1-(_safe.size.y*0.14+32)/_safe.size.y,"scale":1.0,"width":width/_safe.size.x,"height":64/_safe.size.y}
 func capture_hud_item(key: String) -> Dictionary:
 	var controls:=editable_hud_controls()
 	if not _page_key.is_empty():return _hud_items().get(key,PageLayout.capture(controls[key],_safe)).duplicate(true)
@@ -2205,27 +2199,46 @@ func _clear_action_strip() -> void:
 	if not _buttons.is_visible_in_tree(): return
 	var strip := _buttons.get_global_rect()
 	if _response_preview.visible: strip = strip.merge(_response_preview.get_global_rect())
+	var safe := _safe.get_global_rect()
+	var hand_top := safe.end.y
 	var obstacles: Array[Rect2] = []
-	var last_discard := int(_round_projection.get("last_discard", {}).get("tile_id", -1))
-	# Project the landing positions so the row clears tiles that are still moving into place.
 	for key in _table.tiles:
 		var tile: MeshInstance3D = _table.tiles[key]
-		var zone := str(tile.get_meta("zone", ""))
-		var own_tile: bool = tile.get_meta("seat", -1) == _table.viewer and zone in ["hand", "meld", "chicken"]
-		var latest_discard: bool = zone == "discard" and key is int and key == last_discard
-		if not own_tile and not latest_discard: continue
 		var pose: Transform3D = _table.global_transform * _table._destinations.get(key, tile.transform)
 		var box := tile.get_aabb()
 		var bounds := Rect2(_table_screen_point(pose * box.position), Vector2.ZERO)
 		for corner in range(1, 8):
 			bounds = bounds.expand(_table_screen_point(pose * box.get_endpoint(corner)))
-		obstacles.append(bounds.grow(4.0))
-	var start_y := strip.position.y
-	obstacles.sort_custom(func(a: Rect2, b: Rect2): return a.position.y > b.position.y)
-	for bounds in obstacles:
-		if strip.intersects(bounds):
-			strip.position.y = maxf(_safe.global_position.y, bounds.position.y - strip.size.y)
-	_buttons.offset_transform_position.y += (strip.position.y - start_y) / _hud.get_global_transform().get_scale().y
+		if tile.get_meta("seat", -1) == _table.viewer and tile.get_meta("zone", "") == "hand":
+			hand_top = minf(hand_top, bounds.position.y)
+		else:
+			obstacles.append(bounds.grow(3.0))
+	# Keep a designer's clear placement. Resolve collisions against the landing poses,
+	# including the near wall when its last stacks sit immediately above the hand.
+	if strip.end.y <= hand_top - 3.0 and not obstacles.any(func(r): return strip.intersects(r)):
+		return
+	var bottom := hand_top - 4.0
+	var best := Rect2()
+	var best_factor := 0.0
+	for left: float in [strip.position.x, safe.get_center().x - strip.size.x * 0.5, safe.end.x - (strip.end.x - safe.position.x)]:
+		var top := safe.position.y + safe.size.y * 0.64
+		var lane_bottom := bottom
+		for r in obstacles:
+			if r.end.x <= left or r.position.x >= left + strip.size.x: continue
+			if r.end.y <= bottom:
+				top = maxf(top, r.end.y)
+			elif r.position.y < bottom:
+				lane_bottom = minf(lane_bottom, r.position.y)
+		var factor := minf(1.0, (lane_bottom - top) / strip.size.y)
+		if factor > best_factor:
+			best_factor = factor
+			best = Rect2(Vector2(left, lane_bottom - strip.size.y * factor), strip.size * factor)
+			if factor == 1.0: break
+	if best_factor > 0.0:
+		_buttons.offset_transform_scale *= best_factor
+		var actual := _buttons.get_global_rect()
+		if _response_preview.visible: actual = actual.merge(_response_preview.get_global_rect())
+		_buttons.offset_transform_position += (best.position - actual.position) / _hud.get_global_transform().get_scale()
 
 func _update_restore_button() -> void:
 	if not is_instance_valid(_restore_button): return

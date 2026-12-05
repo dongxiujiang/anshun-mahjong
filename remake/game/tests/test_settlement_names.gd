@@ -148,7 +148,7 @@ func _check_result(state: Dictionary) -> void:
 		var score := int(result.scores[seat])
 		var delta := Result.delta_text(int(result.ledger.deltas[seat]))
 		check(badge.context.seat == seat and badge.name_label.text == result.seats[seat].nickname
-			and badge.score_label.text == "%d 分 %s" % [score, delta], "board identity, total and net match the historical physical seat")
+			and badge.score_label.text == ("%d 分" % score if delta == "0" else "%d 分 %s" % [score, delta]), "board identity, total and net match the historical physical seat")
 		var row: Dictionary = panel._rows_info[seats.find(seat)]
 		var direction: String = Result.POSITIONS[Result.Seats.relative(viewer, seat)] if viewer >= 0 else Result.WINDS[seat]
 		check(row.who.get_child(0).text == "%s · %s" % [direction, result.seats[seat].nickname]

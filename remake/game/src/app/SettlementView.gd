@@ -44,7 +44,7 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 	if _table_overlay and not table_overlay:
 		remove_theme_stylebox_override("panel")
 	_table_overlay=table_overlay
-	if table_overlay:add_theme_stylebox_override("panel",UI.elevated_card(Color("#0d2922f2"),12,7,Color("#cfa95a"),2,10 if MotionConfig.value("panel", "shadow_enabled") else 0))
+	if table_overlay:add_theme_stylebox_override("panel",UI.elevated_card(Color("#0d2922f2"),12,14,Color("#cfa95a"),2,10 if MotionConfig.value("panel", "shadow_enabled") else 0))
 	if is_instance_valid(_body):
 		remove_child(_body)
 		_body.queue_free()
@@ -57,7 +57,7 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 	var viewer := int(settlement.get("viewer_seat", -1))
 	var order := [viewer, Seats.previous(viewer), Seats.opposite(viewer), Seats.next(viewer)] if viewer >= 0 else [0, 1, 2, 3]
 	var heading := HBoxContainer.new()
-	heading.add_theme_constant_override("separation", 16)
+	heading.add_theme_constant_override("separation", 10)
 	_body.add_child(heading)
 	_headings.append(heading)
 	var reason := HBoxContainer.new()
@@ -70,8 +70,8 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		pair.values = [red, white]
 		reason.add_child(pair)
 	elif int(ledger.multiplier) == 2:
-		reason.add_child(UI.label("上局流局", 24, Color("#e6cf8d")))
-	var winner_title := UI.label(outcome_text(settlement, viewer), 38, Color("#f3d98e"))
+		reason.add_child(UI.label("上局流局", 18, Color("#e6cf8d")))
+	var winner_title := UI.label(outcome_text(settlement, viewer), 28, Color("#f3d98e"))
 	winner_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	winner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	winner_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -85,12 +85,12 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 	if not draw and Catalog.valid_value(flip_tile):
 		_populate_flip_badge(flip, flip_tile)
 	else:
-		var no_flip := UI.label("未翻鸡", 24, UI.MUTED)
+		var no_flip := UI.label("未翻鸡", 18, UI.MUTED)
 		no_flip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		flip.add_child(no_flip)
 
 	_score_summary = HBoxContainer.new()
-	_score_summary.add_theme_constant_override("separation", 16)
+	_score_summary.add_theme_constant_override("separation", 10)
 	_body.add_child(_score_summary)
 	for seat in order:
 		_add_summary_score(settlement, seat, viewer)
@@ -109,10 +109,10 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		var header := HBoxContainer.new()
 		_headings.append(header)
 		rows.add_child(header)
-		var player := UI.label("玩家", 24, UI.MUTED)
+		var player := UI.label("玩家", 18, UI.MUTED)
 		player.custom_minimum_size.x = 92
 		header.add_child(player)
-		var items := UI.label("计分项（单家底分）", 24, UI.MUTED)
+		var items := UI.label("计分项（单家底分）", 18, UI.MUTED)
 		items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		header.add_child(items)
 		header.add_child(_payment_columns(["上", "对", "下"], true))
@@ -123,14 +123,14 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 	if record != null:
 		rows.add_child(record)
 
-	ready_hint = UI.label("", 24, UI.MUTED)
+	ready_hint = UI.label("", 18, UI.MUTED)
 	ready_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ready_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ready_hint.hide()
 	_body.add_child(ready_hint)
 
 	_footer = HBoxContainer.new()
-	_footer.add_theme_constant_override("separation", 16)
+	_footer.add_theme_constant_override("separation", 10)
 	_body.add_child(_footer)
 	var leave := _footer_button("离开", return_to_seats)
 	leave.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_BEGIN
@@ -194,9 +194,9 @@ func _stop_fade() -> void:
 
 static func _footer_button(text: String, callback: Callable, primary: bool = false) -> Button:
 	var button := UI.button(text, callback, primary)
-	button.custom_minimum_size = Vector2(0, 114 if primary else 86)
-	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.add_theme_font_size_override("font_size", 27)
+	button.custom_minimum_size = Vector2(0, 48)
+	button.size_flags_vertical = Control.SIZE_FILL
+	button.add_theme_font_size_override("font_size", 19)
 	return button
 
 
@@ -217,12 +217,12 @@ func _add_summary_score(settlement: Dictionary, seat: int, viewer: int) -> void:
 	summary.add_theme_constant_override("separation", 0)
 	card.add_child(summary)
 	var position: String = ["你", "下家", "对家", "上家"][Seats.relative(viewer, seat)] if viewer >= 0 else WINDS[seat] + "家"
-	var name_label := UI.label(position, 24, UI.INK)
+	var name_label := UI.label(position, 18, UI.INK)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	summary.add_child(name_label)
 	var delta := int(settlement.ledger.deltas[seat])
 	var color := Color("#9cf1bc") if delta > 0 else (Color("#ffb1a8") if delta < 0 else UI.INK)
-	var score := UI.label("−%d" % absi(delta) if delta < 0 else "+%d" % delta, 38, color)
+	var score := UI.label("−%d" % absi(delta) if delta < 0 else "+%d" % delta, 26, color)
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	summary.add_child(score)
 
@@ -242,7 +242,7 @@ func _populate_flip_badge(container: HBoxContainer, flip_tile: String) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 6)
 	pill.add_child(row)
-	var lbl := UI.label("翻鸡 " + tile_name(flip_tile), 24, Color("#ffe394") if is_gold else Color("#dfd0a2"))
+	var lbl := UI.label("翻鸡 " + tile_name(flip_tile), 18, Color("#ffe394") if is_gold else Color("#dfd0a2"))
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(lbl)
 	var face := PanelContainer.new()
@@ -483,7 +483,7 @@ func content_height() -> float:
 func fit_detail_height(available_height: float) -> void:
 	if _details.visible:
 		var fixed_height := content_height() - _details.get_combined_minimum_size().y
-		_details.custom_minimum_size.y = clampf(floorf(available_height - fixed_height), 78.0, 128.0)
+		_details.custom_minimum_size.y = maxf(78.0, minf(floorf(available_height - fixed_height), _details.get_child(0).get_combined_minimum_size().y))
 
 
 static func tile_name(value: String) -> String:

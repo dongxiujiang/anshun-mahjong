@@ -44,14 +44,18 @@ func _run() -> void:
 	await process_frame
 	var path = "user://render-optimization-%d.cfg" % Time.get_ticks_usec()
 	var settings = Settings.new(path)
-	check(settings.update({"power_save": true, "quality_manual": true}), "save boolean settings")
+	check(settings.update({"quality_manual": true}), "save quality preference")
+	var legacy := ConfigFile.new()
+	legacy.load(path)
+	legacy.set_value("profile", "power_save", true)
+	legacy.save(path)
 	var loaded = Settings.new(path)
-	check(loaded.profile().power_save and loaded.profile().quality_manual, "persist boolean settings")
-	check(not loaded.update({"power_save": 1}) and not loaded.update({"quality_manual": "yes"}), "reject invalid boolean settings")
+	check(loaded.profile().fps_cap == 30 and loaded.profile().quality_manual, "legacy power saving migrates to 30 FPS")
+	check(not loaded.update({"quality_manual": "yes"}), "reject invalid boolean settings")
 	var panel = SettingsPanel.new()
 	root.add_child(panel)
 	panel.build(loaded.profile(), true)
-	check(panel.values().power_save and panel._fields.power_save is CheckButton, "power save toggle")
+	check(panel.values().fps_cap == 30 and not panel._fields.has("power_save"), "one frame-rate setting")
 	panel._scale_buttons[1].button_pressed = true
 	panel._scale_buttons[1].pressed.emit()
 	panel._fields.tile_skin.select(2)
@@ -74,7 +78,7 @@ func _run() -> void:
 	check(app._board_world.msaa_3d == Viewport.MSAA_DISABLED and app._table.camera.environment.reflected_light_source == Environment.REFLECTION_SOURCE_DISABLED, "smooth disables msaa and bg reflection")
 	app._apply_quality("detail")
 	check(app._board_world.msaa_3d == Viewport.MSAA_2X and app._table.camera.environment.reflected_light_source == Environment.REFLECTION_SOURCE_BG, "detail enables 2x msaa and bg reflection")
-	loaded.update({"quality": "detail", "quality_manual": false, "power_save": false})
+	loaded.update({"quality": "detail", "quality_manual": false, "fps_cap": 60})
 	var low = [25.0, 28.0, 26.0, 29.0, 27.0, 28.0]
 	check(app._evaluate_auto_quality(low, true) and loaded.profile().quality == "smooth", "low fps downgrade")
 	loaded.update({"quality": "detail", "quality_manual": true})
@@ -82,11 +86,11 @@ func _run() -> void:
 	loaded.update({"quality_manual": false})
 	check(not app._evaluate_auto_quality([58.0, 60.0, 59.0, 60.0, 58.0, 60.0], true), "healthy fps retained")
 	check(not app._evaluate_auto_quality(low, false), "desktop retained")
-	loaded.update({"power_save": true})
+	loaded.update({"fps_cap": 30})
 	check(not app._evaluate_auto_quality(low, true), "power saving does not trigger downgrade")
 	app._apply_display_preferences(loaded.profile())
 	check(Engine.max_fps == 30, "power saving limits fps")
-	loaded.update({"power_save": false, "fps_cap": 90})
+	loaded.update({"fps_cap": 90})
 	app._apply_display_preferences(loaded.profile())
 	check(Engine.max_fps == 90, "active frame rate uses the chosen cap")
 	check(MotionConfig.available_fps_caps(59.94) == [30, 60] and MotionConfig.available_fps_caps(90.0) == [30, 60, 90]
@@ -111,11 +115,20 @@ func _run() -> void:
 	app._update_smart_fps(app._last_frame_activity + 2001)
 	check(Engine.max_fps == 90, "active table animation restores the chosen cap")
 	app._transition.active = false
+	for screen in ["play", "settlement"]:
+		app._show(screen)
+		app._keyboard_focus_changed(null)
+		app._last_frame_activity = Time.get_ticks_msec() - 2001
+		await process_frame
+		await process_frame
+		check(app.is_processing() and Engine.max_fps == 30, screen + " idles through the real frame loop without keyboard focus")
+		app._input(touch)
+		check(Engine.max_fps == 90, screen + " wakes on input")
 	app._apply_quality("soft_detail")
 	app._apply_performance(90, false, true)
-	check(app._table.quality == "soft_detail" and not app._table._rim_light.visible
-		and Art.material(true).shader == Art.RESIN_SMOOTH and not MotionConfig.value("fx", "ripple_enabled"),
-		"clear priority preserves the selected tier and suppresses soft lighting and decorative effects")
+	check(app._table.quality == "soft_detail" and app._table._rim_light.visible
+		and Art.material(true).shader == Art.RESIN and not MotionConfig.value("fx", "ripple_enabled"),
+		"clear priority preserves the selected tier and preserves engraving and suppresses decorative effects")
 	app._update_smart_fps(app._last_frame_activity + 2000)
 	check(Engine.max_fps == 90, "disabling smart FPS holds the selected cap")
 	app._apply_performance(90, true, false)

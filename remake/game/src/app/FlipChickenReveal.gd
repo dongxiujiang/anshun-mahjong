@@ -66,11 +66,11 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 10)
 	_card.add_child(col)
 
-	_title_label = UI.label("翻鸡时刻", 38, UI.GOLD_BRIGHT)
+	_title_label = UI.label("翻鸡时刻", 27, UI.GOLD_BRIGHT)
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_title_label)
 
-	_sub_label = UI.label("", 24, UI.MUTED)
+	_sub_label = UI.label("", 17, UI.MUTED)
 	_sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_sub_label)
@@ -90,17 +90,17 @@ func _ready() -> void:
 	_face_box = UI.elevated_card(Color("#f6eed9"), 8, 5, Color("#e8be59"), 2, 6)
 	_back_box = UI.elevated_card(Color("#1e5b3a"), 8, 5, Color("#d4af5e"), 2, 6)
 	_flip_tile_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_flip_tile_card.custom_minimum_size = Vector2(64, 86)
+	_flip_tile_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_flip_tile_card.add_theme_stylebox_override("panel", _back_box)
 	_flip_tile_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flip_tile_card.add_child(_flip_tile_box)
-	_flip_back_mark = UI.label("鸡", 24, Color("#f2d488"))
+	_flip_back_mark = UI.label("鸡", 17, Color("#f2d488"))
 	_flip_back_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_flip_back_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_flip_tile_card.add_child(_flip_back_mark)
 	flip_col.add_child(_flip_tile_card)
 
-	_flip_name_label = UI.label("", 24, UI.GOLD_BRIGHT)
+	_flip_name_label = UI.label("", 17, UI.GOLD_BRIGHT)
 	_flip_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	flip_col.add_child(_flip_name_label)
 
@@ -110,7 +110,7 @@ func _ready() -> void:
 	rel_col.add_theme_constant_override("separation", 6)
 	main_row.add_child(rel_col)
 
-	var rel_title := UI.label("本局关联鸡牌", 24, Color("#b9ddd0"))
+	var rel_title := UI.label("本局关联鸡牌", 17, Color("#b9ddd0"))
 	rel_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rel_col.add_child(rel_title)
 
@@ -119,7 +119,7 @@ func _ready() -> void:
 	_related_row.add_theme_constant_override("separation", 8)
 	rel_col.add_child(_related_row)
 
-	_gold_hint_label = UI.label("", 24, Color("#ffd66b"))
+	_gold_hint_label = UI.label("", 17, Color("#ffd66b"))
 	_gold_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_gold_hint_label.hide()
 	rel_col.add_child(_gold_hint_label)
@@ -142,13 +142,13 @@ func _ready() -> void:
 	_progress_fill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_progress_track.add_child(_progress_fill)
 
-	_auto_hint_label = UI.label("即将自动进入结算…", 24, Color("#9db8ae"))
+	_auto_hint_label = UI.label("即将自动进入结算…", 17, Color("#9db8ae"))
 	_auto_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_child(_auto_hint_label)
 	_continue_button = UI.button("点击继续", finish_now)
-	_continue_button.custom_minimum_size = Vector2(152, 86)
+	_continue_button.custom_minimum_size = Vector2(140, 46)
 	_continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_continue_button.add_theme_font_size_override("font_size", 27)
+	_continue_button.add_theme_font_size_override("font_size", 19)
 	footer.add_child(_continue_button)
 
 	_fx_overlay = Control.new()
@@ -265,9 +265,11 @@ func present(key: String, result: Dictionary, members: Array, care_mode: bool = 
 	var action_word := "自摸" if bool(result.get("self_draw", false)) else "胡牌"
 	_sub_label.text = ("%s %s · 牌墙翻开鸡牌" % ["、".join(winner_names), action_word]) if not winner_names.is_empty() else "牌墙翻开本局鸡牌"
 
+	var factor := UI.scale_factor(ui_scale)
+	_flip_tile_card.custom_minimum_size = Vector2(70, 94) * factor
 	_sync_back_color()
 	_clear(_flip_tile_box)
-	_add_tile_visual(_flip_tile_box, flip_tile, Vector2(52, 74))
+	_add_tile_visual(_flip_tile_box, flip_tile, Vector2(58, 80))
 	_set_tile_revealed(false, flip_tile)
 
 	_clear(_related_row)
@@ -286,11 +288,12 @@ func present(key: String, result: Dictionary, members: Array, care_mode: bool = 
 		item_col.add_theme_constant_override("separation", 3)
 		var mini := PanelContainer.new()
 		mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mini.custom_minimum_size = Vector2(40, 54)
+		mini.custom_minimum_size = Vector2(44, 60) * factor
+		mini.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		mini.add_theme_stylebox_override("panel", UI.card(Color("#f7efd9"), 5, 3, Color("#f2c24e") if is_gold else Color("#b8a885"), 2 if is_gold else 1))
 		_add_tile_visual(mini, val, Vector2(32, 46))
 		item_col.add_child(mini)
-		var tag := UI.label("金鸡×2" if is_gold else _tile_name(val), 24, Color("#ffd966") if is_gold else UI.INK)
+		var tag := UI.label("金鸡×2" if is_gold else _tile_name(val), 17, Color("#ffd966") if is_gold else UI.INK)
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		item_col.add_child(tag)
 		item_col.modulate.a = 0.0
@@ -312,7 +315,7 @@ func present(key: String, result: Dictionary, members: Array, care_mode: bool = 
 	var lift_y := 1.07 if detailed else 1.0
 
 	modulate = Color(1, 1, 1, 0)
-	UI.apply_control_scale(self, UI.scale_factor(ui_scale))
+	UI.apply_control_scale(self, factor)
 	_card.pivot_offset = _card.get_combined_minimum_size() * 0.5
 	_card.scale = from_scale
 	_flip_tile_card.pivot_offset = _flip_tile_card.custom_minimum_size * 0.5
