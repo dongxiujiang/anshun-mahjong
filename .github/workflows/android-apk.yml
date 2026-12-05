@@ -16,7 +16,7 @@ env:
   GODOT_RELEASE: "4.7.2-stable"
   ANDROID_BUILD_TOOLS: "36.1.0"
   APK_PACKAGE: com.anshun.mahjong.remake.qa
-  RELEASE_CERT_SHA256: "6205b0325cdf33b2ee570cd019b2c191404cbcc339d577350aefddbf299bc274"
+  RELEASE_CERT_SHA256: "e835c7923bbda140d20b92c89641b64ca23df4496bbb2def80ae651bebb100f9"
 
 jobs:
   apk:
@@ -137,15 +137,15 @@ jobs:
               print(f"APK_NAME={name}", file=output)
           PY
 
-      - name: Sign with the existing Android certificate when configured
+      - name: Sign with the pinned Android release certificate
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.REMAKE_ANDROID_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.REMAKE_ANDROID_KEYSTORE_BASE64 && secrets.REMAKE_ANDROID_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.REMAKE_ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.REMAKE_ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           output="build/android-apk"
           if [[ -z "$ANDROID_KEYSTORE_BASE64" ]]; then
-            echo "::notice::The Android signing secret is missing. This full APK still needs the existing Android certificate."
+            echo "::notice::The Android signing secret is missing. This full APK still needs the pinned Android certificate."
           else
             signing_key="$(mktemp)"
             trap 'rm -f -- "$signing_key"' EXIT
@@ -165,7 +165,7 @@ jobs:
                 END { if (matches != 1) exit 1 }
               '
             )"; then
-              echo "::error::The Android keystore must contain one private key with the existing release certificate."
+              echo "::error::The Android keystore must contain one private key with the pinned release certificate."
               exit 1
             fi
             apksigner="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner"
