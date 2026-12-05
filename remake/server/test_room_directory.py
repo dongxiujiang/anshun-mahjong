@@ -1,5 +1,6 @@
 """Run the real HTTP directory, standalone Godot room and two remote ENet seats locally."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
 import os
@@ -12,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
-from room_directory import HttpServer, RoomDirectory
+from room_directory import Handler, HttpServer, RoomDirectory
 
 
 def status(url, payload=None):
@@ -42,6 +43,41 @@ def check_snapshot_retries():
     print("Heartbeat reads retry transient replacement; persistent errors and stale auth still fail closed.", flush=True)
 
 
+def check_download_slots(base, server, downloads):
+    fixture = downloads / "fixture.apk"
+    payload = b"PK\x03\x04 concurrent download fixture"
+    fixture.write_bytes(payload)
+    url = base + "/v1/downloads/" + fixture.name
+    started = threading.Barrier(7)
+    release = threading.Event()
+    serve_file = Handler._serve_file
+
+    def hold_transfer(handler, path, *args, **kwargs):
+        if path == fixture and not kwargs["head_only"]:
+            started.wait(timeout=5)
+            assert release.wait(timeout=10)
+        return serve_file(handler, path, *args, **kwargs)
+
+    def download():
+        with urlopen(url, timeout=10) as reply:
+            return reply.read()
+
+    with patch.object(Handler, "_serve_file", hold_transfer), ThreadPoolExecutor(6) as pool:
+        streams = [pool.submit(download) for _ in range(6)]
+        try:
+            started.wait(timeout=5)
+            assert status(url)[0] == 503
+            assert status(base + "/v1/rooms")[0] == 200
+            with urlopen(Request(url, method="HEAD"), timeout=5) as reply:
+                assert reply.status == 200 and reply.read() == b""
+            assert server.portal.total_downloads() == 6
+        finally:
+            release.set()
+        assert all(stream.result() == payload for stream in streams)
+    assert download() == payload and server.portal.total_downloads() == 7
+    print("Download streams stop at six without blocking room requests or HEAD; slots reopen after transfer.", flush=True)
+
+
 def run(godot, observe_grace):
     check_snapshot_retries()
     project = Path(__file__).resolve().parents[1] / "game"
@@ -49,11 +85,13 @@ def run(godot, observe_grace):
         directory = RoomDirectory(godot, project, runtime, "127.0.0.1", first_port=0, max_rooms=3)
         directory.gme_id = "234567"
         directory.gme_key = "local-test-room-signing-key"
-        server = HttpServer(("127.0.0.1", 0), directory)
+        downloads = Path(runtime).resolve()
+        server = HttpServer(("127.0.0.1", 0), directory, downloads_dir=downloads)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{server.server_port}"
         try:
+            check_download_slots(base, server, downloads)
             assert status(base + "/v1/rooms")[1]["rooms"] == []
             missing = status(base + "/v1/rooms/9999")
             assert missing[0] == 404 and missing[1]["reason"] == "room_not_found"

@@ -16,7 +16,8 @@ static func setup_flip_reveal(app) -> void:
 
 
 static func start_flip_reveal(app, key: String, result: Dictionary) -> void:
-	if not app._view.get("settlement", {}).is_empty() and is_instance_valid(app._flip_reveal) and app._flip_reveal.present(key, result, app._view.room.seats):
+	if not app._view.get("settlement", {}).is_empty() and is_instance_valid(app._flip_reveal) and app._flip_reveal.present(
+		key, result, app._view.room.seats, app._settings.profile().care_mode, app._ui_scale_level):
 		app._pending_settlement_key = key
 		app._cancel_table_input()
 		if is_instance_valid(app._hud):
@@ -317,10 +318,12 @@ static func constrain_settlement(app) -> void:
 		left_limit = soft_left
 		right_limit = soft_right
 	var available_w := maxf(320.0, right_limit - left_limit)
-	var target_w := clampf(safe_rect.size.x * 0.54, minf(500.0, available_w), minf(720.0, available_w))
+	var zoom := UI.scale_factor(app._ui_scale_level)
+	var target_w := clampf(safe_rect.size.x * 0.54 * zoom, minf(500.0, available_w), minf(720.0 * zoom, available_w))
 	var width := maxf(min_w, target_w)
 	var max_h := maxf(180.0, minf(safe_rect.size.y * 0.52, bottom_limit - top_limit))
-	var natural_h := panel.height_for_width(width)
+	panel.fit_detail_height(max_h * zoom)
+	var natural_h := panel.content_height()
 	var factor := minf(1.0, minf(available_w / maxf(1.0, width), max_h / maxf(1.0, natural_h)))
 	panel.custom_minimum_size = Vector2(width, natural_h)
 	panel.size = Vector2(width, natural_h)

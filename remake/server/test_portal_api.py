@@ -147,6 +147,17 @@ def run(godot):
             assert code == 200 and body == b"" and int(hdrs["Content-Length"]) > 0
             assert json.loads(fetch_raw(base + "/v1/status")[2])["hotpatches_available"] == 3
 
+            signed_entry = dict(actual, notes=["修复显示问题"])
+            signed_payload = json.dumps({"hotpatches": [signed_entry]}, ensure_ascii=False, separators=(",", ":"))
+            signed_file = {"hotpatches": [signed_entry], "signed_hotpatches": signed_payload, "signature": "c2lnbmF0dXJl"}
+            hotpatch_path.write_text(json.dumps(signed_file), encoding="utf-8")
+            updates = json.loads(fetch_raw(base + "/v1/updates/manifest")[2])
+            assert updates["hotpatches"] == [signed_entry] and updates["signed_hotpatches"] == signed_payload
+            assert updates["signature"] == signed_file["signature"] and updates["packages"]["android"]["filename"] == apk_path.name
+            signed_entry["size_bytes"] += 1
+            hotpatch_path.write_text(json.dumps(signed_file), encoding="utf-8")
+            assert "signature" not in json.loads(fetch_raw(base + "/v1/updates/manifest")[2])
+
             # Both manifest encodings and all metadata guards fail closed.
             for overrides in ({"version": "2.4"}, {"version": 241}, {"base_version": "bad"},
                               {"base_id": " "}, {"engine": None}, {"platform": "ios"}):

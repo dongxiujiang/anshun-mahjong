@@ -129,13 +129,14 @@ func _run() -> void:
 		},
 	}
 	sv.show_result(settlement, "solo", func(): pass, func(): pass, null, true)
+	sv._details_button.pressed.emit()
 	await process_frame
 	var texts := PackedStringArray()
 	for lbl in sv.find_children("*", "Label", true, false):
 		texts.append((lbl as Label).text)
 	check(texts.has("大对子+14"), "settlement overlay explicitly renders whole-hand pattern label 大对子+14 (found: %s)" % ", ".join(texts))
 	check(sv._rows_info[0].items.get_child(0).find_children("*","TextureRect",true,false).is_empty(), "whole-hand pattern has no unrelated single-tile illustration")
-	check(sv._headings[0].get_child(2).get_child_count() == 1 and texts.has("翻鸡"), "settlement overlay renders the flip chicken badge in the top-right header")
+	check(sv._headings[0].get_child(2).get_child_count() == 1 and texts.has("翻鸡 2条"), "settlement overlay names the flipped tile in the top-right header")
 	var found_sideways := false
 	for p in sv.find_children("*", "PanelContainer", true, false):
 		var c := p as PanelContainer
@@ -153,7 +154,7 @@ func _run() -> void:
 	await process_frame
 	check(presented and reveal.visible and reveal.flip_tile_value == "tiao2", "FlipChickenReveal presents valid flip tile")
 	check(reveal._related_row.get_child_count() == 3 and reveal._gold_hint_label.visible, "FlipChickenReveal displays 3 related tiles and gold chicken highlight when tiao1 is included")
-	check(reveal.find_children("*", "Button", true, false).is_empty(), "FlipChickenReveal auto-advances without requiring a manual button click")
+	check(reveal._continue_button.is_visible_in_tree() and reveal._continue_button.text == "点击继续", "reveal offers an optional continue button")
 	reveal._tween.custom_step(5.0)
 	await process_frame
 	check(not reveal.visible and finished_keys == ["r1/1"], "FlipChickenReveal auto-completes after flip animation and emits finished with exact key")

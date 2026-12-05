@@ -36,10 +36,11 @@ func _ready() -> void:
 
 func apply_quality(value: String) -> void:
 	var next := MotionConfig.preset_id(value)
-	if quality == next:
+	var spec := MotionConfig.section("turn_clock", next)
+	if quality == next and _spec == spec:
 		return
 	quality = next
-	_spec = MotionConfig.section("turn_clock", quality)
+	_spec = spec
 	_reset_appearance()
 	_set_number_color()
 	_sync_pulse()

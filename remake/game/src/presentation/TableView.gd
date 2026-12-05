@@ -38,6 +38,7 @@ signal drag_slot_changed(slot: int)
 signal drag_finished(slot: int)
 signal hand_drag_position(position: Array)
 signal swipe_discard(tile_id: int)
+signal blocked_discard_tapped(tile_id: int)
 signal discard_drag_state_changed(active: bool, ready_to_release: bool)
 signal presentation_finished(prompt_id: int)
 signal hand_stability_changed()
@@ -60,6 +61,7 @@ var _corner_material: StandardMaterial3D
 var _table_theme_id := "jade_classic"
 var _tile_back_id := "jade"
 var _match_highlight_value := ""
+var _response_highlight_value := ""
 var _hint_tile_id := -1
 var _hint_tile_ids := {}
 var _chicken_highlight_ids := {}
@@ -159,6 +161,10 @@ func _sync_process_state() -> void:
 	var marker_anim := _discard_marker.visible and bool(MotionConfig.value("fx", "discard_marker_bob", false, quality))
 	var arrow_anim := _hint_arrow.visible and _hint_tile_id >= 0
 	set_process(is_visible_in_tree() and (marker_anim or arrow_anim or _shake_amount > 0.001 or _drag_follow_smoothing > 0.0))
+
+func has_active_motion() -> bool:
+	return _opening != null or not _motions.is_empty() or _dragging or _discard_dragging or _shake_amount > 0.001 \
+		or not _delayed_ripples.is_empty() or _ripple_pool.any(func(slot): return slot.mesh.visible)
 
 func _build_table() -> void:
 	MaterialPalette.build_surface(self)
@@ -368,6 +374,11 @@ func set_match_highlight(tile_value: String) -> void:
 	_match_highlight_value = tile_value
 	_refresh_tile_highlights()
 
+func set_response_highlight(tile_value: String) -> void:
+	if _response_highlight_value == tile_value: return
+	_response_highlight_value = tile_value
+	_refresh_tile_highlights()
+
 func set_hint_tile(tile_id: int) -> void:
 	var previous := _hint_tile_id
 	_hint_tile_id = tile_id
@@ -449,8 +460,12 @@ func _refresh_tile_highlights() -> void:
 			node.material_override = TileArt.highlight_material("chicken")
 		elif not _match_highlight_value.is_empty() and value == _match_highlight_value and zone in ["discard", "chicken", "meld"]:
 			node.material_override = TileArt.highlight_material("match")
+		elif zone == "hand" and int(node.get_meta("seat", -1)) == viewer and value == _response_highlight_value:
+			node.material_override = TileArt.highlight_material("match")
 		elif key is int and (_hint_tile_ids.has(key) or key == _hint_tile_id) and zone == "hand":
 			node.material_override = TileArt.highlight_material("hint")
+		elif key is int and zone == "hand" and int(node.get_meta("seat", -1)) == viewer and _discard_blocked(key):
+			node.material_override = TileArt.material(true, true)
 		else:
 			node.material_override = _material(value)
 
@@ -1655,6 +1670,10 @@ func _live_playable(id: int, finishing_drag: bool = false) -> bool:
 func can_play_hand(finishing_drag: bool = false) -> bool:
 	return not view.get("choices", {}).get("discard_ids", []).is_empty() and own_hand_stable(finishing_drag)
 
+func _discard_blocked(id: int) -> bool:
+	var choices: Dictionary = view.get("choices", {})
+	return view.get("phase") == "turn" and int(view.get("turn", -1)) == viewer and choices.has("discard_ids") and not choices.discard_ids.has(id)
+
 func own_hand_stable(finishing_drag: bool = false) -> bool:
 	if (_dragging and not finishing_drag) or (_opening and _opening.tracks.has(viewer)):
 		return false
@@ -1789,6 +1808,8 @@ func _release(point: Vector2) -> void:
 	var within_tap_slop := traveled <= _tap_slop()
 	var held_tap := dragged and _drag_from_hold and not _hold_drag_moved and within_tap_slop and _last_drag_slot == -1 and not discard
 	var tapped := _press_began_stable and can_play and within_tap_slop and (held_tap or (not dragged and not discard_dragged))
+	var blocked_tap := _press_began_stable and not can_play and within_tap_slop and (held_tap or (not dragged and not discard_dragged)) \
+		and _press_play_prompt == int(view.get("prompt_id", -1)) and _discard_blocked(id)
 	var confirms := held_tap and _press_was_selected
 	var slot := -1 if discard or held_tap else _slot_at_drag(point)
 	_cancel_press()
@@ -1800,6 +1821,8 @@ func _release(point: Vector2) -> void:
 		_hold_tap_confirms = confirms
 		tile_clicked.emit(id)
 		_hold_tap_confirms = false
+	elif blocked_tap:
+		blocked_discard_tapped.emit(id)
 	if dragged or discard_dragged: _render(true)
 	_settling_id = -1
 

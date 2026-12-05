@@ -119,14 +119,16 @@ func _initialize() -> void:
 	}
 	var noop := func(): pass
 	sv.show_result(fake_settlement, "solo", noop, noop, null, false, Callable(), Callable(), func(): cb_state.opened = true)
+	sv._details_button.pressed.emit()
+	await process_frame
 	var rev_btn: Button = null
-	for c in sv._footer.get_children():
+	for c in sv._details.find_children("*", "Button", true, false):
 		if c is Button and c.text == "大师复盘":
 			rev_btn = c
-	_check(rev_btn != null, "settlement footer has 大师复盘 button")
+	_check(rev_btn != null and rev_btn.is_visible_in_tree(), "expanded settlement includes the review button")
 	if rev_btn != null:
 		rev_btn.pressed.emit()
-	_check(cb_state.opened, "review callback invoked from settlement footer")
+	_check(cb_state.opened, "review callback invoked from settlement details")
 	sv.free()
 
 	print("Round review: %d checks, %d failures" % [checks, failures])

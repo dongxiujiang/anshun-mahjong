@@ -14,14 +14,37 @@ const PANEL := Color("#132b24")
 const PANEL_LIGHT := Color("#1c3a30")
 const BORDER := Color("#4c7462")
 const ACCENT := Color("#b63c2f")
+const UI_SCALES := [1.0, 1.25, 1.5]
+const BASE_FONT_META := &"ui_base_font_size"
+const BASE_BUTTON_META := &"ui_base_button_height"
 
 
-static func build() -> Theme:
+static func scale_factor(level: int) -> float:
+	return UI_SCALES[level]
+
+
+static func apply_control_scale(control: Control, factor: float) -> void:
+	if control.has_theme_font_size_override("font_size"):
+		var font_size := int(control.get_meta(BASE_FONT_META, control.get_theme_font_size("font_size")))
+		if factor != 1.0 or control.has_meta(BASE_FONT_META):
+			control.set_meta(BASE_FONT_META, font_size if factor != 1.0 else null)
+			control.add_theme_font_size_override("font_size", roundi(font_size * factor))
+	if control is Button and control.custom_minimum_size.y > 0.0:
+		var height := float(control.get_meta(BASE_BUTTON_META, control.custom_minimum_size.y))
+		if factor != 1.0 or control.has_meta(BASE_BUTTON_META):
+			control.set_meta(BASE_BUTTON_META, height if factor != 1.0 else null)
+			control.custom_minimum_size.y = ceilf(height * factor)
+	for child in control.get_children():
+		if child is Control and not child is SubViewportContainer:
+			apply_control_scale(child, factor)
+
+
+static func build(level: int = 0) -> Theme:
 	var result := Theme.new()
 	const FONT_PATH := "res://src/app/assets/NotoSansSC-Regular.otf"
 	if ResourceLoader.exists(FONT_PATH):
 		result.default_font = load(FONT_PATH)
-	result.default_font_size = 19
+	result.default_font_size = roundi(19 * scale_factor(level))
 	result.set_constant("separation", "VBoxContainer", 10)
 	result.set_constant("separation", "HBoxContainer", 10)
 	result.set_stylebox("panel", "PanelContainer", elevated_card(PANEL, 14, 14, BORDER, 1, 6))
@@ -110,8 +133,8 @@ static func label(message: String = "", font_size: int = 19, color: Color = INK)
 	return result
 
 
-static func menu_theme() -> Theme:
-	var result := build()
+static func menu_theme(level: int = 0) -> Theme:
+	var result := build(level)
 	result.set_stylebox("normal", "PrimaryButton", elevated_card(Color("#e5b459"), 13, 12, Color("#ffe195"), 1, 5))
 	result.set_stylebox("hover", "PrimaryButton", elevated_card(Color("#f0c26b"), 13, 12, Color("#fff0be"), 1, 6))
 	result.set_stylebox("pressed", "PrimaryButton", card(Color("#c4933f"), 13, 12, Color("#ffe195"), 1))

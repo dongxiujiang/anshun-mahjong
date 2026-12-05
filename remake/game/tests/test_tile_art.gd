@@ -35,5 +35,23 @@ func _initialize() -> void:
 	var provenance: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Art.ROOT + "provenance.json"))
 	for file in provenance.files:
 		check(FileAccess.get_sha256(Art.ROOT + file.file) == file.sha256, "source asset exact bytes: " + file.file)
+	var face: AtlasTexture = Art.face("wan1")
+	var sideways := Art.face_sideways("wan1")
+	var classic := face.atlas
+	var region := face.region
+	var material := Art.material(true)
+	var first_pixel := Vector2i(region.position) + Vector2i(6, 8)
+	var previous := classic.get_image().get_pixelv(first_pixel)
+	for id in ["clear", "colorblind", "classic"]:
+		Art.apply_skin(id)
+		check(face == Art.face("wan1") and face.region == region, "skin preserves the cached face and its UV region")
+		check(sideways == Art.face_sideways("wan1"), "existing rotated face keeps its texture resource")
+		check(material == Art.material(true) and material.get_shader_parameter("artwork") == face.atlas, "existing meshes switch on the same material")
+		check(Art.highlight_material("match").get_shader_parameter("artwork") == face.atlas, "highlighted tiles use the selected face")
+		check(face.atlas.get_size() == classic.get_size(), "skin fits the original UV atlas")
+		var current := face.atlas.get_image().get_pixelv(first_pixel)
+		check(current != previous, "corner artwork updates for " + id)
+		previous = current
+	check(face.atlas == classic, "classic mode restores the exact original texture")
 	print("TileArt: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

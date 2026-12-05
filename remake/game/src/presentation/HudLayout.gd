@@ -10,6 +10,11 @@ const LABELS := {
 	"win/portrait": "胡牌效果 · 人物", "win/title": "胡牌效果 · 文字", "win/names": "胡牌效果 · 玩家名",
 	"settlement": "结算面板", "next_round": "下一局按钮",
 }
+const RESPONSE_SIZE := Vector2(432, 114)
+const RESPONSE_SLOTS := {
+	"win": Rect2(0, 0, 114, 114), "self_win": Rect2(0, 0, 114, 114),
+	"kong": Rect2(130, 14, 86, 86), "pong": Rect2(232, 14, 86, 86), "pass": Rect2(346, 14, 86, 86),
+}
 
 static func valid(items: Variant, page: bool = false) -> bool:
 	if not items is Dictionary or items.size() > (256 if page else 64): return false
@@ -67,7 +72,7 @@ static func apply(items: Dictionary, controls: Dictionary, safe: Control) -> voi
 		if key == "actions":
 			var width: float = row.get("width",600.0/safe.size.x)*safe.size.x
 			desired.x += (width-control.size.x)*float(row.scale)*0.5
-		if str(key).begins_with("player/") or key=="next_round":
+		if str(key).begins_with("player/") or key in ["next_round", "advice"]:
 			var half:=control.size*parent_scale*float(row.scale)*0.5
 			var bounds:=safe.get_global_rect()
 			desired=desired.clamp(bounds.position+half,bounds.end-half)

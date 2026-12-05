@@ -1,4 +1,5 @@
 """Compatibility guards and CLI orchestration tests; no Godot export templates needed."""
+import base64
 import copy
 import hashlib
 import json
@@ -164,6 +165,24 @@ class HotPatchTests(unittest.TestCase):
         for invalid in ({"hotpatches": "bad"}, [None], [{}]):
             with self.assertRaises(ValueError):
                 tool.merge_hotpatches_manifest(invalid, first)
+
+    def test_offline_signature_accepts_original_and_rejects_changes(self):
+        private_key = self.root / "test-key.pem"
+        public_key = self.root / "test-public.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
+                        "-out", str(private_key)], check=True, capture_output=True)
+        subprocess.run(["openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)], check=True)
+        entry = self.entry(notes=["修复显示问题"])
+        manifest = tool.sign_manifest({"hotpatches": [entry]}, private_key)
+        self.assertEqual(json.loads(manifest["signed_hotpatches"]), {"hotpatches": [entry]})
+        signature = self.root / "signature.bin"
+        signature.write_bytes(base64.b64decode(manifest["signature"], validate=True))
+        command = ["openssl", "dgst", "-sha256", "-verify", str(public_key), "-signature", str(signature)]
+        original = manifest["signed_hotpatches"].encode("utf-8")
+        tampered = original.replace(entry["sha256"].encode(), b"0" * 64)
+        self.assertEqual(subprocess.run(command, input=original, capture_output=True).returncode, 0)
+        self.assertNotEqual(subprocess.run(command, input=tampered, capture_output=True).returncode, 0)
+        self.assertNotIn("signature", tool.merge_hotpatches_manifest(manifest, entry))
 
     def fake_godot(self, command, **kwargs):
         self.commands.append(command)

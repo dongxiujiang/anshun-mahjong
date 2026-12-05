@@ -74,7 +74,10 @@ func _run() -> void:
 	check(overlay._cache_discard_analysis.is_empty(), "leaving the table clears selected-preview results")
 	# 抬起 wan4（牌桌上 seat0 弃1张 + seat2 弃1张 = 已出 2 张，不含手中暗牌也不偷看暗杠）
 	overlay.sync_state(fake_view, 1, 3, true, anchor, Vector2(600, 580))
-	check(overlay._popup.visible and overlay._popup_label.text == "4万 · 已出 2 张", "lifting hand tile shows only table played count: " + overlay._popup_label.text)
+	check(overlay._popup.visible and overlay._popup_name.text == "四万" and overlay._popup_label.text == "已出 2 张", "lifting a tile shows its name and table played count")
+	check(overlay._popup_name.get_theme_font_size("font_size") >= 27 and overlay._popup.get_rect().end.y < 580, "tile name sits at a readable size above the raised tile")
+	overlay.sync_state(fake_view, 1, 13, false, anchor, Vector2(660, 580))
+	check(overlay._popup.visible and overlay._popup_name.text == "九条" and not overlay._popup_label.visible, "switching selection still names the tile with smart hints off")
 	overlay.sync_state(fake_view, 1, -1, true, anchor)
 	check(not overlay._popup.visible, "deselecting hides played-count pill")
 	# 13 张听牌态应持续展示在玩家名字和分数上方

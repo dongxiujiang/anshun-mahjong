@@ -33,7 +33,8 @@ class RecordStore:
             raise ValueError("record limit must be between 1 and 10000")
         self.limit = limit
         self.lock = threading.Lock()
-        self.validators = threading.BoundedSemaphore(2)
+        self.online_validators = threading.BoundedSemaphore(2)
+        self.client_validators = threading.BoundedSemaphore(2)
         self.attempts = {}
         self.db = sqlite3.connect(self.runtime / "rounds.sqlite3", check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS records (seq INTEGER PRIMARY KEY, id TEXT UNIQUE, mode TEXT NOT NULL, "
@@ -44,7 +45,11 @@ class RecordStore:
             self._prune()
 
     def _prune(self):
-        self.db.execute("DELETE FROM records WHERE seq NOT IN (SELECT seq FROM records ORDER BY seq DESC LIMIT ?)", (self.limit,))
+        self.db.executemany(
+            "DELETE FROM records WHERE authority_verified = ? AND seq <= "
+            "(SELECT seq FROM records WHERE authority_verified = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)",
+            ((verified, verified, self.limit) for verified in (0, 1)),
+        )
 
     def admit(self, address):
         now = time.monotonic()
@@ -59,8 +64,9 @@ class RecordStore:
                 raise RecordError(429, "提交过于频繁，请稍后重试")
             history.append(now)
 
-    def _verify(self, raw):
-        if not self.validators.acquire(blocking=False):
+    def _verify(self, raw, trusted_online):
+        slots = self.online_validators if trusted_online else self.client_validators
+        if not slots.acquire(blocking=False):
             raise RecordError(503, "牌谱校验繁忙，请稍后重试")
         path = None
         try:
@@ -78,9 +84,11 @@ class RecordStore:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RecordError(503, "校验服务暂时不可用，牌谱未保存") from exc
         finally:
-            if path:
-                path.unlink(missing_ok=True)
-            self.validators.release()
+            try:
+                if path:
+                    path.unlink(missing_ok=True)
+            finally:
+                slots.release()
 
     def submit(self, data, authority_verified=False):
         if set(data) != {"mode", "room_instance_id", "record"} or data["mode"] not in ("solo", "lan", "online"):
@@ -88,6 +96,7 @@ class RecordStore:
         instance, record, mode = data["room_instance_id"], data["record"], data["mode"]
         if mode == "online" and not authority_verified:
             raise RecordError(403, "在线牌谱来源验证失败")
+        trusted_online = mode == "online" and authority_verified
         if not isinstance(instance, str) or not HEX.fullmatch(instance) or not isinstance(record, dict) or set(record) != FIELDS:
             raise RecordError(400, "新版牌谱格式无效")
         number = record.get("round_number")
@@ -115,12 +124,12 @@ class RecordStore:
                     raise RecordError(409, "同一局已有不同记录，未覆盖")
                 if saved[1] == transport:
                     return {**received, "duplicate": True}
-        self._verify(raw)
+        self._verify(raw, trusted_online)
         # Race-safe across threads and a directory-only restart sharing the same SQLite archive.
         packed = gzip.compress(raw, compresslevel=5)
         with self.lock, self.db:
             cursor = self.db.execute("INSERT OR IGNORE INTO records(id, mode, checksum, transport, created, tape, authority_verified) VALUES(?,?,?,?,?,?,?)",
-                                     (storage_id, mode, checksum, transport, datetime.now(timezone.utc).isoformat(), packed, int(mode == "online" and authority_verified)))
+                                     (storage_id, mode, checksum, transport, datetime.now(timezone.utc).isoformat(), packed, int(trusted_online)))
             duplicate = cursor.rowcount == 0
             if duplicate:
                 saved = self.db.execute("SELECT checksum, mode FROM records WHERE id=?", (storage_id,)).fetchone()

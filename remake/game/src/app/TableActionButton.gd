@@ -7,11 +7,17 @@ const BURST_SIZE := 8
 const BURST_COLORS := [Color("#ffe5a3"), Color("#efd085"), Color("#e5ae50")]
 
 var action := ""
+var tile_id := -1
+var recommended := false:
+	set(value):
+		if recommended == value: return
+		recommended = value
+		queue_redraw()
 var quality := MotionConfig.current_quality
 const COLORS := {
-	"win": "b93232", "self_win": "b93232",
+	"win": "b28129", "self_win": "b28129",
 	"pong": "c98d24", "kong": "c77a1f", "concealed_kong": "227a57", "add_kong": "c77a1f",
-	"pass": "2a4f52", "ready": "2c7250", "discard": "2b6088",
+	"pass": "565e59", "ready": "2c7250", "discard": "2b6088",
 }
 var _pulse := 0.0
 var _pose := Vector2.RIGHT
@@ -39,10 +45,11 @@ func configure(kind: String, title: String, callback: Callable) -> void:
 
 func apply_quality(value: String) -> void:
 	var next := MotionConfig.preset_id(value)
-	if quality == next:
+	var next_spec := MotionConfig.section("action_button", next)
+	if quality == next and _spec == next_spec:
 		return
 	quality = next
-	_spec = MotionConfig.section("action_button", quality)
+	_spec = next_spec
 	MotionFX.stop(self)
 	_apply_pose(Vector2.RIGHT)
 	self_modulate.a = 1.0
@@ -101,7 +108,7 @@ func _burst() -> void:
 # Keep the burst at the clicked position when the remaining buttons reflow.
 func _exit_tree() -> void:
 	MotionFX.stop(self)
-	var row := get_parent() as Container
+	var row := get_parent() as Control
 	if row and _particles and _particles.active_count:
 		var hud := row.get_parent() as CanvasItem
 		if hud:
@@ -184,7 +191,8 @@ func _draw() -> void:
 		if disabled: tint = Color("#89918a")
 		elif is_pressed(): tint = Color("#c3bba3")
 		elif action in ["win", "self_win"]:
-			tint = Color("#ffd4b3") if quality == "soft_smooth" else Color("#ffb5c8").lerp(Color("#f9dfbd"), 0.5 + 0.5 * sin(_pulse))
+			tint = Color("#ffd673") if quality == "soft_smooth" else Color("#eebc50").lerp(Color("#ffecac"), 0.5 + 0.5 * sin(_pulse))
+		elif action == "pass": tint = Color("#a5aca8")
 		Finish.token(self, quality, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), tint)
 	elif quality == "smooth":
 		draw_circle(center + Vector2(0, 2.0), radius, Color(0, 0, 0, 0.14))
@@ -222,11 +230,16 @@ func _draw() -> void:
 		draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.18, 0.09, 0.04, 0.72))
 	var ink := Color("#fff8e3") if not disabled else Color("#bcc3be")
 	if quality == "soft_smooth":
-		ink = Finish.VERMILION if action in ["win", "self_win", "ready"] else Finish.INK
+		ink = Finish.VERMILION if action == "ready" else Finish.INK
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 	if icon:
 		var image_size := Vector2(20, 26) * visual_scale
 		draw_texture_rect(icon, Rect2(center + Vector2(-10, 12) * visual_scale, image_size), false)
+	if recommended:
+		var star_size := roundi(23 * visual_scale)
+		var star_pos := center + Vector2(-star_size * 0.5, -radius * 0.42)
+		draw_string_outline(font, star_pos, "★", HORIZONTAL_ALIGNMENT_LEFT, -1, star_size, 3, Color("#403018"))
+		draw_string(font, star_pos, "★", HORIZONTAL_ALIGNMENT_LEFT, -1, star_size, Color("#fff0a6"))
 	if _particles and _particles.active_count:
 		draw_set_transform(Vector2.ZERO)
 		_particles.draw(self)

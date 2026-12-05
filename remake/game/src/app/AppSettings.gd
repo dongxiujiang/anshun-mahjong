@@ -6,6 +6,13 @@ const VoicePacks := preload("res://src/audio/VoicePacks.gd")
 const TableTheme := preload("res://src/presentation/TableTheme.gd")
 const MotionConfig := preload("res://src/presentation/MotionConfig.gd")
 const AiPlayer := preload("res://src/ai/AiPlayer.gd")
+const CARE_PRESET := {
+	"ui_scale": 2,
+	"tile_skin": "clear",
+	"clear_priority": true,
+	"haptics": true,
+	"reduce_motion": true,
+}
 const DEFAULTS := {
 	"nickname": "牌友",
 	"avatar": 1,
@@ -36,11 +43,20 @@ const DEFAULTS := {
 	"update_manifest_url": "",
 	"discard_seconds": 10,
 	"response_seconds": 5,
+	"ui_scale": 0,
+	"care_mode": false,
+	"tile_skin": "classic",
+	"clear_priority": false,
+	"fps_cap": 60,
+	"smart_fps": true,
+	"haptics": true,
+	"reduce_motion": false,
 }
 
 var _path: String
 var transient:=false
 var _profile := DEFAULTS.duplicate(true)
+var _care_restore := {}
 var _player_id := ""
 var _ticket := {}
 var _profile_complete := false
@@ -54,6 +70,8 @@ func _init(path: String = "user://dongxiu-preferences-v1.cfg") -> void:
 			var value = saved.get_value("profile", key, DEFAULTS[key])
 			if _valid(key, value):
 				_profile[key] = value
+		if _profile.care_mode:
+			_care_restore = care_snapshot(saved.get_value("private", "care_restore", {}), DEFAULTS)
 		var identity = saved.get_value("private", "player_id", "")
 		if identity is String and identity.length() == 64 and identity.is_valid_hex_number():
 			_player_id = identity
@@ -65,11 +83,23 @@ func _init(path: String = "user://dongxiu-preferences-v1.cfg") -> void:
 	if _player_id.is_empty():
 		_ticket.clear()
 		_player_id = Crypto.new().generate_random_bytes(32).hex_encode()
-		_write(_profile, _ticket, _profile_complete)
+		_write(_profile, _ticket, _profile_complete, _care_restore)
 
 
 func profile() -> Dictionary:
 	return _profile.duplicate(true)
+
+
+static func care_snapshot(values: Variant, fallback: Dictionary) -> Dictionary:
+	var snapshot := {}
+	for key in CARE_PRESET:
+		var value: Variant = values.get(key) if values is Dictionary else null
+		snapshot[key] = value if _valid(key, value) else fallback[key]
+	return snapshot
+
+
+func care_restore() -> Dictionary:
+	return _care_restore.duplicate()
 
 
 func player_id() -> String:
@@ -85,27 +115,41 @@ func save_profile(nickname: String, avatar: int) -> bool:
 		return false
 	var next := _profile.duplicate(true)
 	next.merge({"nickname": nickname, "avatar": avatar}, true)
-	if not _write(next, _ticket, true):
+	if not _write(next, _ticket, true, _care_restore):
 		return false
 	_profile = next
 	_profile_complete = true
 	return true
 
 
-func update(changes: Dictionary) -> bool:
+func update(changes: Dictionary, care_before: Dictionary = {}) -> bool:
 	var next := _profile.duplicate(true)
+	# Restore the original preferences before applying any explicit edits.
+	if _profile.care_mode and changes.get("care_mode") is bool and not changes.care_mode:
+		next.merge(_care_restore, true)
 	for key in changes:
 		if not key is String or not _valid(key, changes[key]):
 			return false
 		next[key] = changes[key]
-	if not _write(next, _ticket, _profile_complete):
+	var restore := _care_restore
+	if not next.care_mode:
+		restore = {}
+	elif not _profile.care_mode:
+		restore = care_snapshot(care_before, _profile)
+		next.merge(CARE_PRESET, true)
+		if not care_before.is_empty():
+			next.merge(changes, true)
+	elif not care_before.is_empty():
+		restore = care_snapshot(care_before, _care_restore)
+	if not _write(next, _ticket, _profile_complete, restore):
 		return false
 	_profile = next.duplicate(true)
+	_care_restore = restore
 	return true
 
 
 func remember_room(ticket: Dictionary) -> bool:
-	if not _valid_ticket(ticket) or not _write(_profile, ticket, _profile_complete):
+	if not _valid_ticket(ticket) or not _write(_profile, ticket, _profile_complete, _care_restore):
 		return false
 	_ticket = ticket.duplicate(true)
 	return true
@@ -115,7 +159,7 @@ func remembered_room() -> Dictionary:
 	return _ticket.duplicate(true)
 
 
-func _write(profile_values: Dictionary, ticket: Dictionary, profile_complete: bool) -> bool:
+func _write(profile_values: Dictionary, ticket: Dictionary, profile_complete: bool, care_restore_values: Dictionary) -> bool:
 	if transient:return true
 	if _player_id.is_empty():
 		return false
@@ -126,6 +170,8 @@ func _write(profile_values: Dictionary, ticket: Dictionary, profile_complete: bo
 		file.set_value("profile", key, profile_values[key])
 	file.set_value("private", "player_id", _player_id)
 	file.set_value("private", "resume", ticket)
+	if not care_restore_values.is_empty():
+		file.set_value("private", "care_restore", care_restore_values)
 	var temporary := _path + ".tmp"
 	if file.save(temporary) != OK:
 		return false
@@ -147,8 +193,15 @@ static func _valid(key: String, value) -> bool:
 			return value is Array and value.size() == 3 and Catalog.SUITS.all(func(suit): return value.has(suit))
 		"hand_priority":
 			return value in ["multiple", "pattern"]
-		"novice", "music", "microphone", "voice_enabled", "effects_enabled", "teaching_enabled", "smart_hints", "power_save", "quality_manual":
+		"novice", "music", "microphone", "voice_enabled", "effects_enabled", "teaching_enabled", "smart_hints", "power_save", "quality_manual", \
+		"care_mode", "clear_priority", "smart_fps", "haptics", "reduce_motion":
 			return value is bool
+		"ui_scale":
+			return value is int and value in [0, 1, 2]
+		"tile_skin":
+			return value is String and value in ["classic", "clear", "colorblind"]
+		"fps_cap":
+			return value is int and value in [30, 60, 90, 120]
 		"table_theme":
 			return value is String and TableTheme.TABLE_THEMES.has(value)
 		"tile_back":

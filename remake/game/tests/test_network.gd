@@ -178,7 +178,35 @@ func _run() -> void:
 	check(bad.view.is_empty() and server._host._connections.size() == 2, "rejected handshake never acquires game information or seat")
 	if finished:
 		await _concurrent_departures(server, south, east, room_mode)
+	await _verify_request_limit()
 	await finish()
+
+func _verify_request_limit() -> void:
+	var server = client("LimitAuthority")
+	check(server.start_server("1000", 0), "rate-limit authority starts")
+	var first = client("LimitFirst")
+	var second = client("LimitSecond")
+	for endpoint in [first, second]:
+		endpoint.connect_room("127.0.0.1", server.local_port, {"room_number": "1000", "nickname": str(endpoint.name).substr(5), "player_id": str(endpoint.name)})
+		if not await until(func(): return not endpoint.view.is_empty()):
+			check(false, "rate-limit fixture authenticates both clients")
+			return
+	var connection: String = server._peer_connections[first._api.get_unique_id()]
+	var start_id: int = first._request_id
+	var quota: int = Client.REQUESTS_PER_SECOND - server._request_windows[connection].size()
+	for index in 45:
+		first._command({"kind": "hand_display"})
+	check(await until(func(): return server._last_requests[connection] >= start_id + quota), "live RPC burst fills its sliding window")
+	check(server._last_requests[connection] == start_id + quota, "requests past the limit never reach the dispatcher")
+	check(second.set_ready(true) and await until(func(): return first.view.room.seats[second.view.seat].ready), "another connection keeps its own request budget")
+	first._reset()
+	check(await until(func(): return not server._request_windows.has(connection)), "disconnect removes the old request history")
+	for index in Client.REQUESTS_PER_SECOND:
+		server._allow_client_request("test-clock", 100 + index)
+	check(not server._allow_client_request("test-clock", 1099), "sliding window retains all requests younger than one second")
+	check(server._allow_client_request("test-clock", 1100) and not server._allow_client_request("test-clock", 1100), "at one second exactly one slot reopens")
+	server._reset()
+	check(server._request_windows.is_empty(), "reset clears all request windows")
 
 func _concurrent_departures(server, south, east, room_mode: String) -> void:
 	var members := [south, east]
@@ -188,8 +216,16 @@ func _concurrent_departures(server, south, east, room_mode: String) -> void:
 			"player_id": "guest-" + str(index), "nickname": "来客" + str(index)})
 		check(await until(func(): return not guest.view.is_empty()), "additional player actually joins over ENet")
 		members.append(guest)
-	for member in members: member.set_ready(true)
-	members[0].start_first_round()
+	# The simulated first round can consume a real-time request window in a burst.
+	var ready_after := Time.get_ticks_msec() + 1000
+	if not await until(func(): return Time.get_ticks_msec() >= ready_after and members.all(func(member): return not member.waiting_for_foreground_view())):
+		check(false, "all four clients finish foreground synchronization")
+		return
+	for member in members:
+		var seat: int = member.view.seat
+		if not member.set_ready(true) or not await until(func(): return server._host.public_room().seats[seat].ready):
+			check(false, "authority confirms next-round readiness for " + str(member.name))
+			return
 	check(await until(func(): return server._host._prepare_at >= 0), "four authenticated players ready for next round")
 	raw_ms += 1001
 	if not await until(func(): return members.all(func(member): return member.view.round.phase == "dealt"), 12000):
@@ -299,15 +335,22 @@ func _verify_live_profile(server, south, east) -> void:
 	check(await until(func(): return south.view.round.phase == "turn"), "profile test reaches a live dealer turn")
 	raw_ms += 5
 	check(await until(func(): return south.view.get("clock", {}).get("phase", "") == "countdown"), "profile test reaches the dealer's live timer")
+	var connection: String = server._peer_connections[south._api.get_unique_id()]
+	var received := func(request: int): return int(server._last_requests.get(connection, 0)) >= request
+	var caught_up := func() -> bool:
+		return not south.waiting_for_foreground_view() and east.view.room.seats[1] == server._host.public_room().seats[1]
+	if not await until(caught_up):
+		check(false, "profile checks require the observer to catch up after foreground recovery")
+		return
 	var round_before: Dictionary = south.view.round.duplicate(true)
 	var clock_before: Dictionary = south.view.get("clock", {}).duplicate(true)
 	var east_member: Dictionary = east.view.room.seats[0].duplicate()
 	var original: Dictionary = east.view.room.seats[1].duplicate()
 	check(south.set_player_profile({"nickname": "东家", "avatar": 2, "voice_pack": "huaqiang"}), "client sends an identity change for authority validation")
-	check(await until(func(): return server._last_requests.values().has(south._request_id)), "authority receives the attempted in-room identity change")
+	check(await until(received.bind(south._request_id)), "authority receives the attempted in-room identity change")
 	check(server._host.public_room().seats[1] == original, "authority rejects in-room nickname and appearance changes atomically")
 	south._command({"kind": "hello", "protocol": Client.Protocol.PROTOCOL_VERSION, "variant": Client.Protocol.VARIANT_ID, "rules": Client.Protocol.RULES_VERSION, "ticket": south.ticket, "profile": {"nickname": "绕过", "avatar": 10}})
-	check(await until(func(): return server._last_requests.values().has(south._request_id)), "authority receives repeated authenticated hello")
+	check(await until(received.bind(south._request_id)), "authority receives repeated authenticated hello")
 	check(server._host.public_room().seats[1] == original, "repeated hello cannot bypass in-room identity restrictions")
 	var changed := {"voice_pack": "huaqiang"}
 	check(south.set_player_profile(changed), "connected player changes sound in the current round")
@@ -319,7 +362,7 @@ func _verify_live_profile(server, south, east) -> void:
 		south._command({"kind": "player_profile", "profile": invalid_profile})
 	check(south.set_player_profile(changed), "identical profile is safe to repeat")
 	south.client_request.rpc_id(1, {"kind": "player_profile", "request_id": south._request_id, "profile": {"nickname": "旧值"}})
-	check(await until(func(): return server._last_requests.values().has(south._request_id)), "authority receives the entire reliable request sequence")
+	check(await until(received.bind(south._request_id)), "authority receives the entire reliable request sequence")
 	await process_frame
 	check(east.view.room.seats[1] == current and east.view.room.seats[0] == east_member, "forged profile fields and repeated transport requests leave both identities intact")
 

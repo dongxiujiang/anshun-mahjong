@@ -3,6 +3,7 @@ const Art = preload("res://src/presentation/TileArt.gd")
 const Table = preload("res://src/presentation/TableView.gd")
 const Settings = preload("res://src/app/AppSettings.gd")
 const SettingsPanel = preload("res://src/app/SettingsPanel.gd")
+const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const Main = preload("res://scenes/Main.tscn")
 const AudioRetirement = preload("res://tests/AudioRetirement.gd")
 var checks := 0
@@ -51,6 +52,18 @@ func _run() -> void:
 	root.add_child(panel)
 	panel.build(loaded.profile(), true)
 	check(panel.values().power_save and panel._fields.power_save is CheckButton, "power save toggle")
+	panel._scale_buttons[1].button_pressed = true
+	panel._scale_buttons[1].pressed.emit()
+	panel._fields.tile_skin.select(2)
+	panel._fields.haptics.button_pressed = false
+	var original: Dictionary = panel.values()
+	for cycle in 3:
+		panel._fields.care_mode.button_pressed = true
+		var care: Dictionary = panel.values()
+		check(Settings.CARE_PRESET.keys().all(func(key): return care[key] == Settings.CARE_PRESET[key]),
+			"care toggle previews all five preferences")
+		panel._fields.care_mode.button_pressed = false
+		check(panel.values() == original, "disabling care restores the exact previous draft")
 	panel.queue_free()
 	await process_frame
 	var app = Main.instantiate()
@@ -71,10 +84,53 @@ func _run() -> void:
 	check(not app._evaluate_auto_quality(low, false), "desktop retained")
 	loaded.update({"power_save": true})
 	check(not app._evaluate_auto_quality(low, true), "power saving does not trigger downgrade")
-	app._apply_power_save(true)
+	app._apply_display_preferences(loaded.profile())
 	check(Engine.max_fps == 30, "power saving limits fps")
-	app._apply_power_save(false)
-	check(Engine.max_fps == 0, "normal fps is unlimited")
+	loaded.update({"power_save": false, "fps_cap": 90})
+	app._apply_display_preferences(loaded.profile())
+	check(Engine.max_fps == 90, "active frame rate uses the chosen cap")
+	check(MotionConfig.available_fps_caps(59.94) == [30, 60] and MotionConfig.available_fps_caps(90.0) == [30, 60, 90]
+		and MotionConfig.available_fps_caps(24.0).is_empty(), "cap choices follow the refresh rate")
+	app._screen = "play"
+	var start: int = app._last_frame_activity
+	app._update_smart_fps(start + 1999)
+	check(Engine.max_fps == 90, "idle period must reach two seconds")
+	app._update_smart_fps(start + 2000)
+	check(Engine.max_fps == 30, "two idle seconds lower the cap to 30")
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	app._input(touch)
+	check(Engine.max_fps == 90, "touch immediately restores the active cap")
+	app._update_smart_fps(app._last_frame_activity + 2001)
+	check(Engine.max_fps == 90, "a held touch prevents idle throttling")
+	touch.pressed = false
+	app._input(touch)
+	app._update_smart_fps(app._last_frame_activity + 2000)
+	check(Engine.max_fps == 30, "released touch starts a new idle period")
+	app._transition.active = true
+	app._update_smart_fps(app._last_frame_activity + 2001)
+	check(Engine.max_fps == 90, "active table animation restores the chosen cap")
+	app._transition.active = false
+	app._apply_quality("soft_detail")
+	app._apply_performance(90, false, true)
+	check(app._table.quality == "soft_detail" and not app._table._rim_light.visible
+		and Art.material(true).shader == Art.RESIN_SMOOTH and not MotionConfig.value("fx", "ripple_enabled"),
+		"clear priority preserves the selected tier and suppresses soft lighting and decorative effects")
+	app._update_smart_fps(app._last_frame_activity + 2000)
+	check(Engine.max_fps == 90, "disabling smart FPS holds the selected cap")
+	app._apply_performance(90, true, false)
+	check(app._table._rim_light.visible and Art.material(true).shader == Art.RESIN and MotionConfig.is_soft("soft_detail"), "disabling clear priority restores the chosen finish")
+	var modal: float = MotionConfig.value("panel", "modal_in_duration")
+	var discard: float = MotionConfig.value("tile", "discard_duration")
+	app._apply_accessibility(false, true)
+	check(not app._haptics_enabled and not app._clock_face._spec.urgent_pulse_hz
+		and not MotionConfig.value("player_badge", "turn_pulse_enabled") and not MotionConfig.value("action_button", "win_pulse_enabled"),
+		"reduce motion stops the clock, player and win pulses at the same quality")
+	check(MotionConfig.value("panel", "modal_in_duration") < modal and MotionConfig.value("tile", "discard_duration") == discard,
+		"reduce motion shortens modal entry while preserving table pacing")
+	app._apply_accessibility(true, false)
+	check(app._haptics_enabled and app._clock_face._spec.urgent_pulse_hz > 0.0
+		and MotionConfig.value("panel", "modal_in_duration") == modal, "re-enabling motion restores the current preset")
 	await AudioRetirement.release_app(app, self)
 	Engine.max_fps = 0
 	DirAccess.remove_absolute(path)

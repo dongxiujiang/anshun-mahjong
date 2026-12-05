@@ -83,9 +83,10 @@ func _run() -> void:
 	manager.allow_insecure_loopback = true
 	manager.download_directory = folder.path_join("downloads")
 	root.add_child(manager)
-	manager.configure(origin)
+	manager.configure(origin + "/v1/updates/manifest")
 	manager.state_changed.connect(func(snap): states.append(snap.state))
 	var patch := {"version": "2.4.4", "base_version": "2.4.3", "base_id": "2.4.3-r1", "engine": Boot.engine_version(), "platform": "all", "filename": "update.pck", "sha256": digest(payload), "size_bytes": payload.size(), "download_url": "/v1/downloads/update.pck", "notes": ["修复显示问题"], "available": true}
+	check_signature(manager, patch)
 	var full := {"version": "2.4.4", "version_code": 11, "platform": Boot.platform_key(), "filename": "update.zip", "sha256": "a".repeat(64), "size_bytes": 8, "download_url": "/updates/update.zip", "available": true, "changelog": ["更新说明"]}
 	var published: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../version.json")))
 	var installed := full.duplicate()
@@ -142,7 +143,7 @@ func _run() -> void:
 	manager.manifest_url_override = origin + "/redirect"
 	redirect_target = "/v1/updates/manifest"
 	check(manager.check_updates() and await until(func(): return manager.state != "checking") and manager.state == "ready", "manifest follows validated server redirect")
-	manager.manifest_url_override = ""
+	manager.configure(origin + "/v1/updates/manifest")
 	redirect_target = "/v1/downloads/update.pck"
 	var redirected := patch.duplicate(); redirected.download_url = "/redirect"
 	manager.latest = manager._normalize(redirected, "patch", origin); manager.state = "available"
@@ -203,6 +204,11 @@ func _run() -> void:
 	var before := manifest_requests
 	root.add_child(app)
 	for i in 4: await process_frame
+	check(app._update_manager.resolve_manifest_url() == "https://mj.dongxiu.fun/v1/updates/manifest", "custom room directory does not replace official update origin")
+	settings.update({"update_manifest_url": origin + "/v1/updates/manifest"})
+	app._open_update_dialog()
+	check(app._update_manager.resolve_manifest_url() == origin + "/v1/updates/manifest", "explicit manifest setting overrides official endpoint")
+	app._update_dialog.close_dialog()
 	check(app._update_manager._check_req == null and not app._update_manager._auto_checked and manifest_requests == before, "Main headless boot never auto checks")
 	check(find_button(app, "更新") != null, "lobby update button exists")
 	app._open_settings()
@@ -219,6 +225,33 @@ func _run() -> void:
 	remove_tree(folder)
 	print("OnlineUpdate: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
+
+func check_signature(manager: Node, entry: Dictionary) -> void:
+	var key_setting := "updates/manifest_public_key"
+	var original_key = ProjectSettings.get_setting(key_setting)
+	var crypto := Crypto.new()
+	var key := crypto.generate_rsa(2048)
+	ProjectSettings.set_setting(key_setting, Marshalls.utf8_to_base64(key.save_to_string(true)))
+	var signed_json := JSON.stringify({"hotpatches": [entry]})
+	var signature := crypto.sign(HashingContext.HASH_SHA256, signed_json.sha256_buffer(), key)
+	var catalog: Dictionary = JSON.parse_string(signed_json)
+	catalog.signed_hotpatches = signed_json
+	catalog.signature = Marshalls.raw_to_base64(signature)
+	var official := "https://mj.dongxiu.fun/v1/updates/manifest"
+	var selection: Dictionary = manager.select_update(catalog, official)
+	check(selection.get("kind") == "patch" and Boot.matches_signed_patch(selection), "signed catalog authorizes the staged patch")
+	var altered_selection := selection.duplicate(true)
+	altered_selection.sha256 = "0".repeat(64)
+	check(not Boot.matches_signed_patch(altered_selection), "changed staged SHA-256 invalidates signed authorization")
+	var altered := catalog.duplicate(true)
+	altered.hotpatches[0].notes = ["篡改"]
+	check(manager.select_update(altered, official).is_empty(), "changed visible manifest is rejected")
+	altered.signed_hotpatches = JSON.stringify({"hotpatches": altered.hotpatches})
+	check(manager.select_update(altered, official).is_empty(), "changed signed content is rejected")
+	catalog.signature = "not base64!"
+	check(manager.select_update(catalog, origin).is_empty(), "invalid signature cannot fall back to the editor exception")
+	check(manager.select_update({"hotpatches": [entry]}, official).is_empty(), "unsigned HTTPS catalog is rejected")
+	ProjectSettings.set_setting(key_setting, original_key)
 
 func find_button(node: Node, text: String) -> Button:
 	if node is Button and node.text == text: return node

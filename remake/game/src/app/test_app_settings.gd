@@ -42,10 +42,43 @@ func _initialize() -> void:
 	_check(reopened.profile().nickname == "晚风1" and reopened.profile().difficulty == "high")
 	_check(reopened.profile().suit_order == ["tong", "tiao", "wan"] and reopened.profile().novice)
 	_check(reopened.remember_room({}) and Settings.new(path).remembered_room().is_empty())
+	var accessibility_defaults := {"ui_scale": 0, "care_mode": false, "tile_skin": "classic", "clear_priority": false,
+		"fps_cap": 60, "smart_fps": true, "haptics": true, "reduce_motion": false}
+	var changed := {"ui_scale": 2, "care_mode": false, "tile_skin": "colorblind", "clear_priority": true,
+		"fps_cap": 120, "smart_fps": false, "haptics": false, "reduce_motion": true}
+	_check(accessibility_defaults.keys().all(func(key): return defaults[key] == accessibility_defaults[key]))
+	_check(reopened.update(changed))
+	var saved := Settings.new(path).profile()
+	_check(changed.keys().all(func(key): return saved[key] == changed[key]))
+	for invalid in [{"ui_scale": 3}, {"ui_scale": 1.0}, {"care_mode": 1}, {"tile_skin": "unknown"}, {"clear_priority": 1},
+			{"fps_cap": 59}, {"fps_cap": 60.0}, {"smart_fps": 0}, {"haptics": "true"}, {"reduce_motion": 0}]:
+		_check(not reopened.update(invalid))
+	_check(reopened.profile() == saved)
 	var old := ConfigFile.new()
 	_check(old.load(path) == OK)
 	old.erase_section_key("format", "profile_complete")
-	_check(old.save(path) == OK and Settings.new(path).profile_complete())
+	for key in accessibility_defaults:
+		old.erase_section_key("profile", key)
+	_check(old.save(path) == OK)
+	var legacy := Settings.new(path)
+	_check(legacy.profile_complete() and legacy.player_id() == identity)
+	_check(legacy.profile().nickname == "晚风1" and legacy.profile().difficulty == "high")
+	var migrated := legacy.profile()
+	_check(accessibility_defaults.keys().all(func(key): return migrated[key] == accessibility_defaults[key]))
+	var before_care := {"ui_scale": 1, "tile_skin": "colorblind", "clear_priority": false,
+		"haptics": false, "reduce_motion": false}
+	_check(legacy.update(before_care))
+	for cycle in 3:
+		_check(legacy.update({"care_mode": true}, before_care if cycle == 0 else {}))
+		_check(Settings.CARE_PRESET.keys().all(func(key): return legacy.profile()[key] == Settings.CARE_PRESET[key]))
+		_check(legacy.care_restore() == before_care and legacy.remember_room(ticket))
+		legacy = Settings.new(path)
+		_check(legacy.profile().care_mode and legacy.care_restore() == before_care and legacy.remembered_room() == ticket)
+		_check(legacy.update({"haptics": false, "smart_fps": false}) and legacy.save_profile("晚风1", 5))
+		legacy = Settings.new(path)
+		_check(legacy.update({"care_mode": false}))
+		_check(before_care.keys().all(func(key): return legacy.profile()[key] == before_care[key]))
+		_check(legacy.care_restore().is_empty() and not legacy.profile().smart_fps and legacy.player_id() == identity)
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(directory)
 	print("AppSettings test failures: %d" % _failures)

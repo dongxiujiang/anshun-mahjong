@@ -64,7 +64,7 @@ func _test_overlay_clearance() -> void:
 		overlay.sync_state(view, 0, 13, true, Rect2(), Vector2(x, 870))
 		await process_frame
 		await process_frame
-		_check(overlay._popup.visible and overlay._popup_label.text == "9条 · 已出 1 张", "tenpai preview keeps the played-count label unchanged")
+		_check(overlay._popup.visible and overlay._popup_name.text == "九条" and overlay._popup_label.text == "已出 1 张", "tenpai preview keeps the played count below the tile name")
 		_check(overlay._popup_tenpai_row.visible, "lifting the tenpai discard shows the second preview row")
 		var rect := overlay._popup.get_rect()
 		_check(rect.position.x >= 16.0 and rect.end.x <= 2400.0 - 16.0, "two-line preview keeps 16-pixel side clearance at lifted x=%.0f" % x)
@@ -77,7 +77,7 @@ func _test_overlay_clearance() -> void:
 	_check(row.get_child(5).text == "+1", "preview indicates the fifth wait beyond the four displayed chips")
 	_check(row.get_child(row.get_child_count() - 1).text == "余12张", "preview total includes all twelve remaining winning tiles")
 	overlay.sync_state(view, 0, 3, true, Rect2(), Vector2(1200, 870))
-	_check(overlay._popup.visible and overlay._popup_label.text == "4万 · 已出 2 张", "non-tenpai lift still shows only the played-count label")
+	_check(overlay._popup.visible and overlay._popup_name.text == "四万" and overlay._popup_label.text == "已出 2 张", "non-tenpai lift shows the name and played count")
 	_check(not row.visible, "lifting a non-tenpai discard hides the preview row")
 	overlay.free()
 
@@ -319,6 +319,20 @@ func _test_main_controls(app, real_view: Dictionary, ids: Array) -> void:
 	app._view_changed(next)
 	_check(app._tile_action.is_empty() and table._hint_tile_ids.is_empty(), "a prompt without ready clears the mode and lights")
 	app._view_changed(real_view)
+	var restricted := real_view.duplicate(true)
+	var own := int(restricted.seat)
+	restricted.round.choices.actions = ["pass"]
+	restricted.round.choices.discard_ids = []
+	restricted.round.players[own].ready = true
+	app._view_changed(restricted)
+	table._render(false)
+	var blocked: int = ids[0]
+	_check(table.tiles[blocked].material_override.get_shader_parameter("face_dimmed") == true, "the own-turn locked tile retains its face and dims")
+	var blocked_point := _tile_point(table, blocked)
+	_check(table._press(blocked_point, 0, false), "locked tile still receives a tap for explanation")
+	table._release(blocked_point)
+	_check(app._ting_overlay._toast_label.text == "已报听，本回合不能手动出牌" and app._order.view().selected_id < 0, "locked tap shows the reason without selecting or submitting")
+	app._view_changed(real_view)
 	if app._ting_overlay.has_method("set_discard_drag_hint"):
 		var drag_point := _tile_point(table, ids[0])
 		table._press(drag_point, 0, false)
@@ -328,16 +342,19 @@ func _test_main_controls(app, real_view: Dictionary, ids: Array) -> void:
 		table._render(false)
 		_check(not app._ting_overlay._drag_hint.visible, "canceling table input hides the upward gesture hint")
 
-	var banner: Button = app._auto_play_banner
+	var banner: PanelContainer = app._auto_play_banner
+	var cancel: Button = app._auto_play_cancel
 	var nav: Button = app._auto_play_button
 	var leave: Button = app._hud_controls.leave
 	_check(leave.get_theme_stylebox("normal").border_color == Color("#8c4a50") and not app._hud_controls.values().has(banner), "leave keeps its HUD slot and has a distinct red border")
 	_check(not banner.visible and not nav.has_theme_stylebox_override("normal"), "manual play starts with the banner hidden and default navigation style")
 	nav.pressed.emit()
 	_check(app._auto_play_active() and banner.is_visible_in_tree() and nav.text == "取消代打", "delegation shows the shortcut and updates the existing button")
-	_check(not banner.text.contains("取消代打") and nav.has_theme_stylebox_override("normal"), "banner text is distinct and active styling marks the nav button")
-	await process_frame
-	var center := banner.get_global_rect().get_center()
+	_check(banner.find_children("*", "Label", true, false)[0].text == "AI 代打中" and nav.has_theme_stylebox_override("normal"), "banner names the active mode and marks the nav button")
+	for frame in 3: await process_frame
+	var center := cancel.get_global_rect().get_center()
+	_check(cancel.text == "取消代打" and cancel.size.y >= 96 and is_equal_approx(banner.get_global_rect().get_center().x, app._safe.get_global_rect().get_center().x),
+		"a large cancel button sits in the centered banner")
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
@@ -361,9 +378,11 @@ func _test_main_controls(app, real_view: Dictionary, ids: Array) -> void:
 	var point := _hold_tile(table, id)
 	table._release(point)
 	_check(app._order.view().selected_id == id, "a slow first tap selects the tile through Main")
+	_check(app._ting_overlay._popup.visible and not app._ting_overlay._popup_name.text.is_empty(), "first tap names the selected tile")
 	point = _hold_tile(table, id)
 	table._release(point)
 	_check(not app._round_projection.players[int(real_view.seat)].hand.any(func(face): return int(face.id) == id), "a slow second tap submits the already selected tile")
+	_check(not app._ting_overlay._popup.visible, "confirmed discard immediately hides the tile name")
 	_check(table._discard_marker.visible and table._discard_marker.mesh.material.emission_energy_multiplier > 0.72, "latest discard remains marked with brighter gold")
 
 func _test_action_clearance() -> void:
@@ -382,6 +401,8 @@ func _test_action_clearance() -> void:
 	var view := game.snapshot_for(0)
 	var chicken_id: int = view.wall_slots.pop_back()
 	var meld_ids := [view.wall_slots.pop_back(), view.wall_slots.pop_back(), view.wall_slots.pop_back()]
+	var response_id: int = view.wall_slots.pop_back()
+	var matching: Dictionary = view.players[0].hand[0]
 	view.players[0].discards = [{"id": chicken_id, "value": "tiao1"}]
 	view.charge_chickens = {"tiao1": {"discard_id": chicken_id, "location": "discard"}}
 	# Restore the chicken on the right of the public row, where the action strip can cover it.
@@ -396,7 +417,9 @@ func _test_action_clearance() -> void:
 	view.players[0].melds = [{"kind": "pung", "tile": "tong5", "tile_ids": meld_ids}]
 	view.players[0].public_order = ["c" + str(chicken_id), "m0"]
 	view.phase = "response"
-	view.choices = {"prompt_id": view.prompt_id, "actions": ["pong", "kong", "win", "pass"]}
+	view.players[2].discards = [{"id": response_id, "value": matching.value}]
+	view.last_discard = {"seat": 2, "tile_id": response_id, "tile": matching.value}
+	view.choices = {"prompt_id": view.prompt_id, "actions": ["pong", "kong", "win", "pass"], "tile_id": response_id, "value": matching.value, "source": 2}
 	var room := Room.new("4628").snapshot(100)
 	room.phase = Room.Phase.IN_ROUND
 	var projection := {"room": room, "round": view, "seat": 0}
@@ -409,7 +432,15 @@ func _test_action_clearance() -> void:
 		var pass_button: Button = app._buttons.get_child(-1)
 		_check(pass_button.action == "pass" and pass_button.is_visible_in_tree() and not pass_button.disabled,
 			"manual pass is visible and enabled at %s" % resolution)
-		var rect: Rect2 = app._buttons.get_global_rect()
+		var names: Array = app._buttons.get_children().map(func(control): return control.action)
+		_check(names == ["win", "kong", "pong", "pass"], "response order is always win, kong, pong, pass")
+		var win_button: Button = app._buttons.get_child(0)
+		var pong_button: Button = app._buttons.get_child(2)
+		_check(win_button.size.y >= 114 and pass_button.size.y >= 86 and pass_button.position.x - pong_button.get_rect().end.x >= 28,
+			"winning and passing retain their size and separated hot zones")
+		_check(app._response_preview.visible and app._response_tile_face.texture == TileArt.face(matching.value), "the enlarged face shows the actual response tile")
+		_check(app._table.tiles[matching.id].material_override == TileArt.highlight_material("match"), "matching concealed tiles light up for pong or kong")
+		var rect: Rect2 = app._buttons.get_global_rect().merge(app._response_preview.get_global_rect())
 		var public_tiles := 0
 		for id in meld_ids + [chicken_id]:
 			var tile: MeshInstance3D = app._table.tiles[id]
@@ -421,6 +452,26 @@ func _test_action_clearance() -> void:
 				bounds = Rect2(point, Vector2.ZERO) if corner == 0 else bounds.expand(point)
 			_check(not rect.intersects(bounds.grow(1), true), "action strip clears public tile %d at %s (%s vs %s)" % [id, resolution, rect, bounds])
 		_check(public_tiles == 4, "one exposed chicken and all three meld tiles render")
+		for id in [matching.id, response_id]:
+			var tile: MeshInstance3D = app._table.tiles[id]
+			var pose: Transform3D = app._table.global_transform * app._table._destinations[id]
+			var bounds := Rect2(app._table_screen_point(pose * tile.get_aabb().get_endpoint(0)), Vector2.ZERO)
+			for corner in range(1, 8): bounds = bounds.expand(app._table_screen_point(pose * tile.get_aabb().get_endpoint(corner)))
+			_check(not rect.intersects(bounds), "full response controls clear the hand and latest discard")
+	var full_pass: Vector2 = app._buttons.get_child(-1).get_global_rect().position
+	for actions in [["pong", "kong", "pass"], ["win", "pass"]]:
+		view.choices.actions = actions
+		app._view_changed(projection)
+		for frame in 3: await process_frame
+		var pass_button: Button = app._buttons.get_child(-1)
+		_check(pass_button.action == "pass" and pass_button.get_global_rect().position.is_equal_approx(full_pass), "pass occupies the same slot for " + str(actions))
+	app._teaching_enabled = true
+	app._receive_teaching({"action":"win", "tile_id":response_id, "prompt_id":view.prompt_id, "message":"这张牌可以胡。", "reasons":["已经成牌，直接胡牌收分", "另一条理由"],
+		"room_instance_id":room.room_instance_id, "round_number":room.round_number})
+	_check(app._teaching_advice.visible and app._teaching_status.text.split("\n").size() == 2 and app._teaching_status.get_theme_font_size("font_size") >= 27,
+		"coach displays one readable conclusion and one reason")
+	_check(app._buttons.get_child(0).recommended and not app._buttons.get_child(-1).recommended, "Only the recommended action receives the star")
+	app._teaching_enabled = false
 	room.seats[0].auto_play = true
 	app._view_changed(projection)
 	_check(app._auto_play_active() and app._choices().actions.has("pass") and not app._buttons.is_visible_in_tree(),
@@ -440,7 +491,7 @@ func _test_hud_sizes(app) -> void:
 	hud.actions.erase("button_scale")
 	hud.actions.width = 460.0 / app._safe.size.x
 	hud.actions.height = 110.0 / app._safe.size.y
-	var buttons: HBoxContainer = app._buttons
+	var buttons: Control = app._buttons
 	var original := buttons.get_children()
 	for button in original:
 		buttons.remove_child(button)
@@ -529,11 +580,33 @@ func _test_settlement() -> void:
 		panel.reset_size()
 		await process_frame
 		var rect := panel.get_global_rect()
-		_check(is_equal_approx(panel.size.y, panel.height_for_width(width)), "height estimate matches actual overlay at width %.0f (%.1f vs %.1f)" % [width, panel.height_for_width(width), panel.size.y])
-		_check(panel._rows_info.size() == 4 and panel._rows_info.all(func(row): return rect.encloses(row.card.get_global_rect())), "all four score rows fit without clipping")
-		_check(panel._headings[0].get_child_count() == 3 and panel.next_button.size.y == 34.0, "compact footer keeps the title structure and 34-pixel controls")
-		_check(panel._rows_info[0].items.get_child(0).get_child(0).get_child(0).size == Vector2(32, 24), "charge tile icon preserves sideways orientation")
-		_check(panel._rows_info[0].items.get_child(1).get_child(0).get_child(0).size == Vector2(22, 29), "upright score tile icon uses the compact dimensions")
+		_check(is_equal_approx(panel.size.y, panel.content_height()), "height estimate matches actual overlay at width %.0f (%.1f vs %.1f)" % [width, panel.content_height(), panel.size.y])
+		var cards := panel._score_summary.get_children()
+		_check(cards.map(func(card): return card.get_child(0).get_child(1).text) == ["+9", "−3", "−3", "−3"],
+			"summary shows all four signed seat deltas in table order")
+		_check(not panel._details.visible and cards.all(func(card): return rect.encloses(card.get_global_rect())),
+			"default summary fits all four score cards")
+		_check(panel._headings[0].get_child_count() == 3 and panel.next_button.size.y == 114.0
+			and panel._footer.get_child(0).size.y == 86.0 and panel.next_button.theme_type_variation == &"PrimaryButton"
+			and panel.next_button.position.x > panel._footer.get_child(0).position.x,
+			"gold next-round button is the largest and occupies the opposite end from leave")
 		panel._fade_in.custom_step(0.1801)
 		_check(is_equal_approx(panel.modulate.a, 1.0) and panel.get_global_rect() == rect, "0.18-second fade leaves the panel rect stable")
+		panel._details_button.pressed.emit()
+		for frame in 5:
+			await process_frame
+		_check(panel._details.visible and not panel._score_summary.visible and panel._details_button.text == "收起明细",
+			"expanding switches to the full detail table")
+		_check(panel._rows_info.size() == 4 and panel.get_global_rect().encloses(panel._details.get_global_rect())
+			and panel._rows_info.all(func(row): return row.card.size.x <= panel._details.size.x),
+			"all four detail rows remain accessible in the aligned scroll view")
+		_check(panel._rows_info[0].items.get_child(0).get_child(0).get_child(0).size == Vector2(32, 24), "charge tile icon preserves sideways orientation")
+		_check(panel._rows_info[0].items.get_child(1).get_child(0).get_child(0).size == Vector2(22, 29), "upright score tile icon uses the compact dimensions")
+		panel._details_button.pressed.emit()
+		for frame in 5:
+			await process_frame
+		panel.reset_size()
+		await process_frame
+		_check(panel._details_button.text == "展开明细" and panel._score_summary.visible and panel.get_global_rect() == rect,
+			"collapsing restores the same summary geometry")
 		panel.free()

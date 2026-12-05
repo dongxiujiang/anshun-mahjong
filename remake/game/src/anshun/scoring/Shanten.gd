@@ -23,19 +23,23 @@ static func release_thread_cache() -> void:
 	_thread_cache_mutex.unlock()
 
 static func shanten(concealed: Array, melds: Array) -> int:
+	var open_melds := melds.size()
+	if open_melds > 4: return 8
 	var local := _thread_cache()
 	var cache: Dictionary = local.cache
 	var counts := Tiles.hand_to_counts_array(concealed)
-	var key := str(counts) + ":" + str(melds.size())
+	var wan: Variant = _suit_key(counts, 0)
+	var tiao: Variant = _suit_key(counts, 9)
+	var tong: Variant = _suit_key(counts, 18)
+	var key: Variant = Vector4i(wan, tiao, tong, open_melds) if wan is int and tiao is int and tong is int else [wan, tiao, tong, open_melds]
 	if cache.has(key):
 		return cache[key]
-	if melds.size() > 4: return 8
 	# Only the largest partial count per (complete meld count, head-pair count)
 	# matters. Reuse suit decompositions across hypothetical draws/discards.
 	var combined := _empty_states()
-	combined[2 * melds.size()] = 0
+	combined[2 * open_melds] = 0
 	for suit in 3:
-		var states := _suit_states(counts.slice(9 * suit, 9 * suit + 9))
+		var states := _suit_states(counts, 9 * suit, key[suit], local.suit)
 		var next := _empty_states()
 		for left in 10:
 			if combined[left] < 0: continue
@@ -68,52 +72,62 @@ static func _empty_states() -> Array[int]:
 	states.fill(-1)
 	return states
 
-static func _suit_states(counts: Array) -> Array[int]:
-	var local := _thread_cache()
-	var cache: Dictionary = local.suit
-	var key := str(counts)
+static func _suit_key(counts: Array, offset: int) -> Variant:
+	var key := 0
+	for index in range(offset, offset + 9):
+		var count: int = counts[index]
+		# Settlement can test a hypothetical fifth copy. Keep it distinct from radix-5 carry.
+		if count > 4:
+			var extended: Array[int] = []
+			for rank in range(offset, offset + 9):
+				extended.append(counts[rank])
+			return extended
+		key = key * 5 + count
+	return key
+
+static func _suit_states(counts: Array, offset: int, key: Variant, cache: Dictionary) -> Array[int]:
 	if cache.has(key): return cache[key]
 	var states := _empty_states()
-	_search(counts, 0, 0, 0, 0, states)
+	_search(counts, offset + 9, offset, 0, 0, 0, states)
 	if cache.size() >= 6000: cache.clear()
 	cache[key] = states
 	return states
 
-static func _search(counts: Array, start: int, melds: int, partials: int, pair: int, states: Array[int]) -> void:
+static func _search(counts: Array, end: int, start: int, melds: int, partials: int, pair: int, states: Array[int]) -> void:
 	if melds > 4:
 		return
 	var index := start
-	while index < 9 and counts[index] == 0:
+	while index < end and counts[index] == 0:
 		index += 1
-	if index == 9:
+	if index == end:
 		var target := 2 * melds + pair
 		states[target] = maxi(states[target], partials)
 		return
 	if counts[index] >= 3:
 		counts[index] -= 3
-		_search(counts, index, melds + 1, partials, pair, states)
+		_search(counts, end, index, melds + 1, partials, pair, states)
 		counts[index] += 3
-	if index <= 6 and counts[index + 1] > 0 and counts[index + 2] > 0:
+	if index + 2 < end and counts[index + 1] > 0 and counts[index + 2] > 0:
 		counts[index] -= 1
 		counts[index + 1] -= 1
 		counts[index + 2] -= 1
-		_search(counts, index, melds + 1, partials, pair, states)
+		_search(counts, end, index, melds + 1, partials, pair, states)
 		counts[index] += 1
 		counts[index + 1] += 1
 		counts[index + 2] += 1
 	if counts[index] >= 2:
 		counts[index] -= 2
 		if pair == 0:
-			_search(counts, index, melds, partials, 1, states)
-		_search(counts, index, melds, partials + 1, pair, states)
+			_search(counts, end, index, melds, partials, 1, states)
+		_search(counts, end, index, melds, partials + 1, pair, states)
 		counts[index] += 2
 	for offset in [1, 2]:
-		if index + offset < 9 and counts[index + offset] > 0:
+		if index + offset < end and counts[index + offset] > 0:
 			counts[index] -= 1
 			counts[index + offset] -= 1
-			_search(counts, index, melds, partials + 1, pair, states)
+			_search(counts, end, index, melds, partials + 1, pair, states)
 			counts[index] += 1
 			counts[index + offset] += 1
 	counts[index] -= 1
-	_search(counts, index, melds, partials, pair, states)
+	_search(counts, end, index, melds, partials, pair, states)
 	counts[index] += 1

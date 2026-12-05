@@ -4,20 +4,28 @@ const ROOT := "res://assets/tiles/classic/"
 const RESIN = preload("res://src/presentation/TileResin.gdshader")
 const RESIN_SMOOTH = preload("res://src/presentation/TileResinSmooth.gdshader")
 const Themes = preload("res://src/presentation/TableTheme.gd")
+const SKINS := {
+	"clear": "res://assets/tiles/accessibility/clear.png",
+	"colorblind": "res://assets/tiles/accessibility/colorblind.png",
+}
 
 static var _meshes := {}
 static var _faces := {}
 static var _faces_sideways := {}
 static var _artwork: Texture2D
+static var _skin_artwork: Texture2D
 static var _engraving: Texture2D
+static var _flat_engraving: ImageTexture
 static var _artwork_image: Image
 static var _visible_material: ShaderMaterial
 static var _hidden_material: ShaderMaterial
+static var _dimmed_material: ShaderMaterial
 static var _match_highlight_material: ShaderMaterial
 static var _chicken_glow_material: ShaderMaterial
 static var _hint_glow_material: ShaderMaterial
 static var _tile_back_id := "jade"
 static var _quality := "detail"
+static var _skin_id := "classic"
 
 
 static func _load_library() -> void:
@@ -25,6 +33,7 @@ static func _load_library() -> void:
 		return
 	var library: MeshLibrary = load(ROOT + "tile_meshes.res")
 	_artwork = load(ROOT + "mahJong.png")
+	_skin_artwork = _artwork
 	_engraving = load(ROOT + "mahJong_NORM.png")
 	_visible_material = ShaderMaterial.new()
 	_visible_material.shader = RESIN
@@ -33,6 +42,8 @@ static func _load_library() -> void:
 	_visible_material.set_shader_parameter("engraving", _engraving)
 	_hidden_material = _visible_material.duplicate()
 	_hidden_material.set_shader_parameter("printed", false)
+	_dimmed_material = _visible_material.duplicate()
+	_dimmed_material.set_shader_parameter("face_dimmed", true)
 	# 池化高亮材质（GL Compatibility 移动端零开销、零驱动限制）
 	_match_highlight_material = _visible_material.duplicate()
 	_match_highlight_material.set_shader_parameter("glow_amount", 0.58)
@@ -52,18 +63,40 @@ static func _load_library() -> void:
 
 static func apply_quality(value: String) -> void:
 	_quality = "detail" if value == "detail" else "smooth"
-	for mat in [_visible_material, _hidden_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
+	for mat in [_visible_material, _hidden_material, _dimmed_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
 		if mat == null:
 			continue
 		var params := {}
-		for key in ["artwork", "printed", "ivory", "green", "glow_amount", "glow_color"]:
+		for key in ["artwork", "printed", "ivory", "green", "glow_amount", "glow_color", "face_dimmed"]:
 			params[key] = mat.get_shader_parameter(key)
 		mat.shader = RESIN if _quality == "detail" else RESIN_SMOOTH
 		for key in params:
 			if params[key] != null:
 				mat.set_shader_parameter(key, params[key])
 		if _quality == "detail":
-			mat.set_shader_parameter("engraving", _engraving)
+			mat.set_shader_parameter("engraving", _engraving if _skin_id == "classic" else _flat_engraving)
+
+
+static func apply_skin(id: String) -> void:
+	id = id if SKINS.has(id) else "classic"
+	if id == _skin_id: return
+	_load_library()
+	_skin_artwork = load(SKINS[id]) if SKINS.has(id) else _artwork
+	_skin_id = id
+	_artwork_image = null
+	if _flat_engraving == null:
+		# Accessible artwork has a different print position than the original engraved normal map.
+		var normal := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+		normal.fill(Color(0.5, 0.5, 1.0))
+		_flat_engraving = ImageTexture.create_from_image(normal)
+	for mat in [_visible_material, _dimmed_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
+		mat.set_shader_parameter("artwork", _skin_artwork)
+		if _quality == "detail":
+			mat.set_shader_parameter("engraving", _engraving if id == "classic" else _flat_engraving)
+	for icon in _faces.values():
+		icon.atlas = _skin_artwork
+	for value in _faces_sideways:
+		_faces_sideways[value].update(_sideways_image(_faces[value]))
 
 
 static func apply_back_theme(id: String) -> void:
@@ -71,7 +104,7 @@ static func apply_back_theme(id: String) -> void:
 	if _visible_material == null:
 		return
 	var spec: Dictionary = Themes.tile_back_data(_tile_back_id)
-	for mat in [_visible_material, _hidden_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
+	for mat in [_visible_material, _hidden_material, _dimmed_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
 		if mat != null:
 			mat.set_shader_parameter("green", spec.back)
 			mat.set_shader_parameter("ivory", spec.ivory)
@@ -82,9 +115,10 @@ static func mesh(value: String) -> Mesh:
 	return _meshes.get(value, _meshes.wan1)
 
 
-static func material(printed: bool) -> ShaderMaterial:
+static func material(printed: bool, dimmed: bool = false) -> ShaderMaterial:
 	_load_library()
-	return _visible_material if printed else _hidden_material
+	if not printed: return _hidden_material
+	return _dimmed_material if dimmed else _visible_material
 
 
 static func highlight_material(kind: String) -> ShaderMaterial:
@@ -115,7 +149,7 @@ static func face(value: String) -> Texture2D:
 			low = low.min(uv[i])
 			high = high.max(uv[i])
 	var atlas := AtlasTexture.new()
-	atlas.atlas = _artwork
+	atlas.atlas = _skin_artwork
 	atlas.region = Rect2(low * _artwork.get_size(), (high - low) * _artwork.get_size())
 	atlas.filter_clip = true
 	_faces[value] = atlas
@@ -126,19 +160,24 @@ static func face_sideways(value: String) -> Texture2D:
 	if _faces_sideways.has(value):
 		return _faces_sideways[value]
 	var upright := face(value) as AtlasTexture
-	if upright == null or _artwork == null:
-		return null
-	if _artwork_image == null:
-		_artwork_image = _artwork.get_image()
-		if _artwork_image != null and _artwork_image.is_compressed():
-			_artwork_image.decompress()
-	if _artwork_image == null:
-		return upright
-	var region := Rect2i(upright.region.position.floor(), upright.region.size.ceil()).intersection(Rect2i(Vector2i.ZERO, _artwork_image.get_size()))
-	if region.size.x <= 0 or region.size.y <= 0:
-		return upright
-	var sub := _artwork_image.get_region(region)
-	sub.rotate_90(COUNTERCLOCKWISE)
+	if upright == null: return null
+	var sub := _sideways_image(upright)
+	if sub == null: return upright
 	var tex := ImageTexture.create_from_image(sub)
 	_faces_sideways[value] = tex
 	return tex
+
+
+static func _sideways_image(upright: AtlasTexture) -> Image:
+	if _artwork_image == null:
+		_artwork_image = _skin_artwork.get_image()
+		if _artwork_image != null and _artwork_image.is_compressed():
+			_artwork_image.decompress()
+	if _artwork_image == null: return null
+	var region := Rect2i(upright.region.position.floor(), upright.region.size.ceil()).intersection(Rect2i(Vector2i.ZERO, _artwork_image.get_size()))
+	if region.size.x <= 0 or region.size.y <= 0:
+		return null
+	var sub := _artwork_image.get_region(region)
+	sub.rotate_90(COUNTERCLOCKWISE)
+	sub.convert(Image.FORMAT_RGBA8)
+	return sub

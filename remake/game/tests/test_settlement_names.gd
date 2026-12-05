@@ -139,7 +139,6 @@ func _winning_deck(red: int) -> Array:
 func _check_result(state: Dictionary) -> void:
 	check(app._screen == "settlement" and app._settlement_names.visible, "real Main displays ended-round board labels")
 	var panel = app._frame.get_child(0)
-	var rows = panel._body.get_child(1).get_child(0)
 	var viewer := int(state.settlement.viewer_seat)
 	var seats := [viewer, Result.Seats.previous(viewer), Result.Seats.opposite(viewer), Result.Seats.next(viewer)] if viewer >= 0 else [0, 1, 2, 3]
 	for position in 4:
@@ -150,10 +149,10 @@ func _check_result(state: Dictionary) -> void:
 		var delta := Result.delta_text(int(result.ledger.deltas[seat]))
 		check(badge.context.seat == seat and badge.name_label.text == result.seats[seat].nickname
 			and badge.score_label.text == "%d 分 %s" % [score, delta], "board identity, total and net match the historical physical seat")
-		var columns = rows.get_child(seats.find(seat)).get_child(0)
+		var row: Dictionary = panel._rows_info[seats.find(seat)]
 		var direction: String = Result.POSITIONS[Result.Seats.relative(viewer, seat)] if viewer >= 0 else Result.WINDS[seat]
-		check(columns.get_child(0).get_child(0).text == "%s · %s" % [direction, result.seats[seat].nickname]
-			and columns.get_child(2).get_child(0).text == "%s　累计 %d" % [delta, score], "each named panel row matches the board's historical identity, total and signed net")
+		check(row.who.get_child(0).text == "%s · %s" % [direction, result.seats[seat].nickname]
+			and row.score.get_child(0).text == "%s　累计 %d" % [delta, score], "each named panel row matches the board's historical identity, total and signed net")
 		check(badge.disabled and badge.mouse_filter == Control.MOUSE_FILTER_IGNORE and badge.turn_dot.modulate.a == 0.0,
 			"historical labels cannot operate a later occupant or show a stale turn")
 		check(app._safe.get_global_rect().encloses(badge.get_global_rect()), "settlement name and full score stay inside the safe area")

@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -74,13 +75,34 @@ def run(godot):
             assert request(url, {**online, "record": forged}, signing_key=db.record_key)[0] == 422
             # A client-origin archive cannot occupy an authority's deduplication key.
             assert request(url, {**online, "mode": "lan"})[0] == 200
-            assert request(url, online, signing_key=db.record_key)[0] == 200
+            # Hold both client-replay slots while starting a verified online replay.
+            entered = threading.Barrier(3)
+            release_clients = threading.Event()
+            run_replay = subprocess.run
+
+            def hold_client_replay(command, **kwargs):
+                if json.loads(Path(command[-1]).read_bytes())["checksum"] == good["checksum"]:
+                    entered.wait(timeout=5)
+                    assert release_clients.wait(timeout=10)
+                return run_replay(command, **kwargs)
+
+            with patch("round_records.subprocess.run", side_effect=hold_client_replay), ThreadPoolExecutor(2) as pool:
+                pending_clients = [pool.submit(request, url, {**payload, "mode": mode, "room_instance_id": digit * 64})
+                                   for mode, digit in (("solo", "4"), ("lan", "5"))]
+                try:
+                    entered.wait(timeout=5)
+                    assert request(url, {**payload, "room_instance_id": "6" * 64})[0] == 503
+                    assert request(url, online, signing_key=db.record_key)[0] == 200
+                finally:
+                    release_clients.set()
+                assert all(client.result()[0] == 200 for client in pending_clients)
             assert request(url, online)[0] == 403, "even a duplicate receipt requires source verification"
             assert request(url, online, signing_key=db.record_key)[1]["duplicate"] is True
-            assert len(request(url, token=server.records_key)[1]["records"]) == 1
+            records = request(url, token=server.records_key)[1]["records"]
+            assert len(records) == 2 and sorted(row["authority_verified"] for row in records) == [False, True]
             assert request(url + "/" + saved_id, token=server.records_key)[0] == 404
-            metadata = server.records.list_metadata(1)[0]
-            assert metadata["authority_verified"] is True and metadata["id"].startswith("online:")
+            online_id = "online:" + "2" * 64 + ":1"
+            assert request(url + "/" + online_id, token=server.records_key)[1]["authority_verified"] is True
             # Replace the actual HTTP server at the same address, keeping its private identity.
             old_key, address = db.record_key, server.server_address
             server.shutdown()
@@ -117,6 +139,7 @@ def run(godot):
             assert not pending.exists()
             assert server.records.list_metadata(1)[0]["id"] == "online:" + "3" * 64 + ":1"
             assert server.records.list_metadata(1)[0]["authority_verified"] is True
+            assert server.records.summary()["total"] == 2
             print("Record HTTP tests passed: authority signatures, restart identity, source isolation, real replay, forged ledger rejection, race-safe deduplication, private admin access and bounds.")
         finally:
             server.shutdown()

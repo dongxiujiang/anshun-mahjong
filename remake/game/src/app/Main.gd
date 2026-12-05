@@ -38,6 +38,7 @@ const HandArrangement := preload("res://src/presentation/HandArrangement.gd")
 const HandSortController := preload("res://src/presentation/HandSortController.gd")
 const HandSort := preload("res://src/presentation/HandSort.gd")
 const HudLayout := preload("res://src/presentation/HudLayout.gd")
+const MotionConfig := preload("res://src/presentation/MotionConfig.gd")
 const PageLayout := preload("res://src/presentation/PageLayout.gd")
 const SettlementPlacement := preload("res://src/presentation/SettlementPlacement.gd")
 const Room := preload("res://src/session/RoomSession.gd")
@@ -61,8 +62,12 @@ const ACTION_NAMES := {
 	"discard": "出牌", "ready": "报听", "concealed_kong": "暗杠", "add_kong": "加杠",
 	"self_win": "自摸", "win": "胡", "pong": "碰", "kong": "杠", "pass": "过",
 }
-const ACTION_ORDER := ["pong","kong","concealed_kong","add_kong","ready","self_win","win","pass"]
-const HIDDEN_HUD := ["teaching","notice","advice","arrangement"]
+const ACTION_ORDER := ["win", "self_win", "kong", "concealed_kong", "add_kong", "pong", "ready", "pass"]
+const ACTION_HAPTICS_MS := {
+	"discard": 20, "ready": 20, "pong": 40, "kong": 40,
+	"concealed_kong": 40, "add_kong": 40, "win": 80, "self_win": 80,
+}
+const HIDDEN_HUD := ["teaching","notice","arrangement"]
 var _client: GameClient
 var _directory: RoomDirectory
 var _update_manager: UpdateManager
@@ -125,6 +130,15 @@ var _restore_scope := {}
 var _auto_quality_done := false
 var _auto_quality_samples: Array[float] = []
 var _auto_quality_timer: Timer
+var _original_fps_cap := Engine.max_fps
+var _fps_cap := 60
+var _smart_fps := true
+var _power_save_active := false
+var _haptics_enabled := true
+var _fps_throttled := false
+var _last_frame_activity := 0
+var _active_touches := {}
+var _mouse_dragging := false
 var _screen := "home"
 var table_layout_review:=OS.get_cmdline_user_args().has("--table-layout-review")
 var table_play_only:bool=OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--table-play")
@@ -137,6 +151,7 @@ var _before_settings := "home"
 var _settings_shade: ColorRect
 var _settings_exit: Control
 var _settings_draft := {}
+var _settings_care_draft := {}
 var _room_settings_panel: SettingsPanel
 var _profile_setup: ProfileSetup
 var _settlement_names: SettlementNames
@@ -186,13 +201,19 @@ var _wall_count_label: Label
 var _navigation: HBoxContainer
 var _teaching_button: Button
 var _auto_play_button: Button
-var _auto_play_banner: Button
+var _auto_play_banner: PanelContainer
+var _auto_play_cancel: Button
 var _auto_play_style_active := false
 var _teaching_status: Label
+var _teaching_advice: PanelContainer
+var _recommended_action := ""
+var _recommended_tile := -1
 var _voice_status_text := ""
 var _last_voice_toast := ""
 var _speaker_error := ""
-var _buttons: HBoxContainer
+var _buttons: Control
+var _response_preview: PanelContainer
+var _response_tile_face: TextureRect
 var _win_feedback: WinFeedback
 var _flip_reveal: FlipChickenReveal
 var _pending_settlement_key := ""
@@ -226,6 +247,7 @@ var _entry_origin := {}
 var _online_rooms: Array = []
 var _startup_loading := false
 var _startup_page: StartupLoading
+var _ui_scale_level := 0
 
 
 func _ready() -> void:
@@ -253,7 +275,7 @@ func _ready() -> void:
 	_setup_services()
 	_setup_sound()
 	_apply_quality(_settings.profile().quality)
-	_apply_power_save(_settings.profile().power_save)
+	_apply_display_preferences(_settings.profile())
 	get_viewport().gui_focus_changed.connect(_keyboard_focus_changed)
 	_auto_quality_timer = Timer.new()
 	_auto_quality_timer.wait_time = 0.5
@@ -312,6 +334,7 @@ func _ready() -> void:
 	_update_dialog.cancel_download_requested.connect(_update_manager.cancel_download)
 	_update_dialog.apply_requested.connect(_update_manager.apply_and_restart)
 	_update_dialog.rollback_requested.connect(_update_manager.rollback_and_restart)
+	_apply_ui_scale(int(_settings.profile().ui_scale))
 	resized.connect(_fit_safe_area)
 	_safe.resized.connect(_fit_profile_setup)
 	_fit_safe_area()
@@ -363,7 +386,7 @@ func _warm_startup_table() -> void:
 func _setup_services() -> void:
 	_update_manager = UpdateManager.new()
 	add_child(_update_manager)
-	_update_manager.configure(_online_url(), str(_settings.profile().get("update_manifest_url", "")))
+	_update_manager.configure(str(_settings.profile().get("update_manifest_url", "")))
 	_update_manager.can_restart_callback = func(): return _view.is_empty() and _screen in ["home", "connect", "settings"]
 	_update_manager.state_changed.connect(_update_state_changed)
 	_update_manager.check_finished.connect(_update_check_finished)
@@ -414,6 +437,7 @@ func _setup_table() -> void:
 	_table.animate_settlement_reveal = not table_play_only
 	_board_world.add_child(_table)
 	_table.tile_clicked.connect(_tile_clicked)
+	_table.blocked_discard_tapped.connect(_blocked_discard_clicked)
 	_table.blank_tapped.connect(_cancel_table_selection)
 	_table.wall_center_requested.connect(_center_wall)
 	_table.presentation_finished.connect(_presentation_finished)
@@ -458,14 +482,9 @@ func _apply_sound(profile: Dictionary) -> void:
 
 
 func _apply_quality(value: String) -> void:
-	const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 	var quality := MotionConfig.set_quality(value)
 	if str(theme.get_meta("soft_finish", "")) != (quality if MotionConfig.is_soft(quality) else ""):
-		theme = UI.build()
-		var menu_skin := MainLobbyBuilder.menu_theme()
-		for control in find_children("*", "Control", true, false):
-			if control.theme and control.theme.has_meta("lobby_art"):
-				control.theme = menu_skin
+		_refresh_ui_theme()
 	_sound.defer_dice_until_visual_ready = DisplayServer.get_name() != "headless" and bool(MotionConfig.value("transition", "dice_audio_wait_visual", true))
 	_board_world.msaa_3d = Viewport.MSAA_2X if MotionConfig.is_detail(quality) else Viewport.MSAA_DISABLED
 	var targets := [_table, _backdrop, _clock_face, _buttons, _settlement_names, _fx_stage,
@@ -487,11 +506,62 @@ func _apply_quality(value: String) -> void:
 			target.apply_quality(quality)
 
 
-func _apply_power_save(enabled: bool) -> void:
-	Engine.max_fps = 30 if enabled else 0
+func _refresh_ui_theme() -> void:
+	theme = UI.build(_ui_scale_level)
+	var menu_skin := MainLobbyBuilder.menu_theme(_ui_scale_level)
+	for control in find_children("*", "Control", true, false):
+		if control.theme and control.theme.has_meta("lobby_art"):
+			control.theme = menu_skin
+
+
+func _apply_ui_scale(level: int) -> void:
+	if level == _ui_scale_level: return
+	_ui_scale_level = level
+	_refresh_ui_theme()
+	UI.apply_control_scale(self, UI.scale_factor(level))
+	_fit_menu_panel.call_deferred()
+
+
+func _apply_display_preferences(profile: Dictionary) -> void:
+	_power_save_active = profile.power_save
+	_apply_performance(profile.fps_cap, profile.smart_fps, profile.clear_priority)
+	_apply_accessibility(profile.haptics, profile.reduce_motion)
+
+func _apply_accessibility(haptics: bool, reduce_motion: bool) -> void:
+	_haptics_enabled = haptics
+	if MotionConfig.set_reduce_motion(reduce_motion):
+		_apply_quality(MotionConfig.current_quality)
+
+func _vibrate(milliseconds: int) -> void:
+	if milliseconds > 0 and _haptics_enabled and OS.has_feature("mobile"):
+		Input.vibrate_handheld(milliseconds)
+
+func _apply_performance(fps_cap: int, smart_fps: bool, clear_priority: bool) -> void:
+	var caps := MotionConfig.available_fps_caps(DisplayServer.screen_get_refresh_rate())
+	_fps_cap = 30 if caps.is_empty() else mini(fps_cap, caps.back())
+	_smart_fps = smart_fps
+	_wake_frame_rate()
+	if MotionConfig.set_clear_priority(clear_priority):
+		_apply_quality(MotionConfig.current_quality)
+
+func _wake_frame_rate() -> void:
+	_last_frame_activity = Time.get_ticks_msec()
+	_fps_throttled = false
+	var cap := 30 if _power_save_active else _fps_cap
+	if Engine.max_fps != cap: Engine.max_fps = cap
+
+func _update_smart_fps(now: int) -> void:
+	if _screen != "play" or not _smart_fps or _power_save_active or _fps_cap <= 30: return
+	if not _active_touches.is_empty() or _mouse_dragging or _transition.active or _table.has_active_motion() \
+			or _dice.phase == "rolling" or _fx_stage.is_processing() or _win_feedback.visible or _flip_reveal.visible:
+		_wake_frame_rate()
+	elif not _fps_throttled and now - _last_frame_activity >= 2000:
+		_fps_throttled = true
+		Engine.max_fps = 30
 
 
 func _sample_auto_quality() -> void:
+	if _fps_throttled or _fps_cap <= 30: return
 	_auto_quality_samples.append(float(Engine.get_frames_per_second()))
 	if _auto_quality_samples.size() >= 6:
 		_auto_quality_timer.stop()
@@ -516,6 +586,7 @@ func _evaluate_auto_quality(samples: Array, is_mobile: bool) -> bool:
 
 
 func _apply_table_theme(profile: Dictionary) -> void:
+	TileArt.apply_skin(str(profile.get("tile_skin", "classic")))
 	if is_instance_valid(_table):
 		_table.apply_theme(str(profile.get("table_theme", "jade_classic")), str(profile.get("tile_back", "jade")))
 
@@ -552,6 +623,12 @@ func _fit_safe_area(refit_table: bool = true) -> void:
 
 
 func _show(screen: String) -> void:
+	if _screen == "settings" and screen != "settings":
+		var saved := _settings.profile()
+		_apply_ui_scale(int(saved.ui_scale))
+		TileArt.apply_skin(str(saved.tile_skin))
+		_apply_display_preferences(saved)
+	_wake_frame_rate()
 	var same_play_table := (_screen == "play" and screen == "settings") or (_screen == "settings" and _before_settings == "play" and screen == "play")
 	if screen == "settings" and _screen == "connect":
 		var browser: RoomBrowser = _online_results
@@ -712,9 +789,11 @@ func _show(screen: String) -> void:
 			_profile_setup.reset_values(_settings.profile())
 		elif screen == "settings":
 			var profile := _settings.profile()
+			var care_before := _settings.care_restore() if _settings_draft.is_empty() else _settings_care_draft
 			profile.merge(_settings_draft, true)
 			_settings_draft.clear()
-			_room_settings_panel.reset_values(profile, _can_edit_profile())
+			_settings_care_draft = {}
+			_room_settings_panel.reset_values(profile, _can_edit_profile(), care_before)
 			MainLobbyBuilder.refresh_settings_context(self)
 	else: match screen:
 		"home":
@@ -734,6 +813,14 @@ func _show(screen: String) -> void:
 			_build_room()
 		"settlement":
 			_build_settlement()
+	if screen == "settings":
+		var draft := _room_settings_panel.values()
+		_apply_ui_scale(int(draft.ui_scale))
+		TileArt.apply_skin(str(draft.tile_skin))
+		_apply_performance(draft.fps_cap, draft.smart_fps, draft.clear_priority)
+		_apply_accessibility(draft.haptics, draft.reduce_motion)
+	if _ui_scale_level != 0:
+		UI.apply_control_scale(_frame, UI.scale_factor(_ui_scale_level))
 	if screen in ["home", "connect", "room", "career", "tutorial", "profile_setup", "profile_edit", "settings"]:
 		if screen == "settings":
 			_settings_shade = ColorRect.new()
@@ -766,7 +853,7 @@ func _select_menu_frame(screen: String) -> Dictionary:
 	if not cached.is_empty():
 		if screen == "settings" and cached.signature != signature:
 			var panel: PanelContainer = cached.fields._page_panel
-			panel.theme = MainLobbyBuilder.menu_theme()
+			panel.theme = MainLobbyBuilder.menu_theme(_ui_scale_level)
 			panel.get_theme_stylebox("panel").shadow_size = 12 if UI.MotionFX.MotionConfig.value("panel", "shadow_enabled") else 0
 			cached.signature = signature
 		if cached.signature == signature:
@@ -834,7 +921,7 @@ func _restore_modal_page()->void:
 func _panel(width: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	_page_panel=panel;_page_width=width
-	panel.theme = MainLobbyBuilder.menu_theme()
+	panel.theme = MainLobbyBuilder.menu_theme(_ui_scale_level)
 	panel.add_theme_stylebox_override("panel", UI.elevated_card(Color("#102821f2"), 18, 22, Color("#b8954c"), 2,
 		12 if UI.MotionFX.MotionConfig.value("panel", "shadow_enabled") else 0))
 	_frame.add_child(panel)
@@ -884,7 +971,8 @@ func _fit_menu_panel() -> void:
 	if not is_instance_valid(_page_panel):
 		_page_content.get_parent().custom_minimum_size = _safe.size
 		return
-	var extent:=Vector2(minf(_page_width,_safe.size.x),minf(_page_content.get_combined_minimum_size().y+56,_safe.size.y))
+	var width := _page_width * UI.scale_factor(_ui_scale_level)
+	var extent:=Vector2(minf(width,_safe.size.x),minf(_page_content.get_combined_minimum_size().y+56,_safe.size.y))
 	if not _page_panel.custom_minimum_size.is_equal_approx(extent):_page_panel.custom_minimum_size=extent
 	_queue_hud_layout()
 
@@ -907,7 +995,7 @@ func _confirm_patch_boot() -> void:
 func _open_update_dialog(check_now: bool = false) -> void:
 	if is_instance_valid(_join_dialog) and _join_dialog.opened:
 		_join_dialog.close()
-	_update_manager.configure(_online_url(), str(_settings.profile().get("update_manifest_url", "")))
+	_update_manager.configure(str(_settings.profile().get("update_manifest_url", "")))
 	_update_dialog.open_dialog(_update_manager.snapshot())
 	_frame.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	_frame.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
@@ -959,12 +1047,27 @@ func _keyboard_focus_changed(control: Control) -> void:
 
 
 func _process(_delta: float) -> void:
+	_update_smart_fps(Time.get_ticks_msec())
 	var height := DisplayServer.virtual_keyboard_get_height()
 	if height != _keyboard_height:
 		_keyboard_height = height
 		_fit_safe_area()
 	if height == 0:
 		_keyboard_focus_changed(get_viewport().gui_get_focus_owner())
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled: _active_touches[event.index] = true
+		else: _active_touches.erase(event.index)
+		_wake_frame_rate()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT: _mouse_dragging = event.pressed
+		_wake_frame_rate()
+	elif event is InputEventScreenDrag or (event is InputEventMouseMotion and _mouse_dragging) or (event is InputEventKey and event.pressed):
+		_wake_frame_rate()
+
+func _exit_tree() -> void:
+	Engine.max_fps = _original_fps_cap
 
 
 func _build_home() -> void:
@@ -1204,6 +1307,8 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		if _application_paused: return
 		_application_paused = true
+		_active_touches.clear()
+		_mouse_dragging = false
 		if not _view.is_empty() and _mode == "online":
 			_cancel_table_input()
 		_client.set_application_away(true)
@@ -1213,6 +1318,7 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		var wake_recovery := _application_paused
 		_application_paused = false
+		_wake_frame_rate()
 		if _transition.active:
 			_transition.finish_on_resume()
 			if _hud_fade:
@@ -1339,7 +1445,7 @@ func _request_leave() -> void:
 		return
 	_cancel_identity_presses()
 	var room: Dictionary = _view.get("room", {})
-	if not room.get("rolling", false) and int(room.get("phase", -1)) != Room.Phase.IN_ROUND:
+	if _screen != "settlement" and not room.get("rolling", false) and int(room.get("phase", -1)) != Room.Phase.IN_ROUND:
 		_back_home()
 		return
 	_leave_focus = get_viewport().gui_get_focus_owner()
@@ -1377,7 +1483,7 @@ func _dismiss_leave(immediate := false) -> void:
 	var focus_ref: WeakRef = weakref(_leave_focus) if is_instance_valid(_leave_focus) else null
 	(func():
 		var previous_focus: Control = focus_ref.get_ref() if focus_ref else null
-		if _screen == "play" and not is_instance_valid(_leave_overlay) and is_instance_valid(previous_focus) and previous_focus.is_inside_tree() and previous_focus.is_visible_in_tree():
+		if _screen in ["play", "settlement"] and not is_instance_valid(_leave_overlay) and is_instance_valid(previous_focus) and previous_focus.is_inside_tree() and previous_focus.is_visible_in_tree():
 			if not previous_focus is BaseButton or not previous_focus.disabled:
 				previous_focus.grab_focus()
 	).call_deferred()
@@ -1471,7 +1577,7 @@ func _view_changed(view: Dictionary) -> void:
 		_round_projection = round_view.duplicate(true)
 		if not _sort_scope_cache.is_empty() and _sort_scope_cache != _sort_scope(): _cancel_sort()
 		if new_prompt:
-			_teaching_status.text = ""
+			_set_teaching_advice("")
 			if _tile_action.is_empty() and is_instance_valid(_table):
 				_table.set_hint_tile(-1)
 		_render_table(round_view)
@@ -1630,33 +1736,8 @@ func _refresh_hud() -> void:
 	_auto_play_button.text = "取消代打" if auto_play else "AI代打"
 	_auto_play_button.disabled = (not active_round) or (_mode == "tutorial")
 	if is_instance_valid(_auto_play_banner):
-		var banner := _auto_play_banner
-		# The passive face finishes fading after the live shortcut has left the HUD.
-		var face := banner.get_parent() as Button
-		if face == null:
-			face = banner.duplicate(0) as Button
-			face.focus_mode = Control.FOCUS_NONE
-			face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_hud.add_child(face)
-			banner.reparent(face, false)
-			banner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			banner.z_index = 0
-			UI.MotionFX.bind_button(banner)
-			_hud.visibility_changed.connect(func():
-				if _screen != "play":
-					UI.MotionFX.stop(face)
-					face.hide())
-		if _screen != "play":
-			UI.MotionFX.stop(face)
-			face.hide()
-			banner.hide()
-		elif auto_on != banner.visible:
-			banner.visible = auto_on
-			face.self_modulate.a = 0.0 if auto_on else 1.0
-			if auto_on:
-				UI.MotionFX.animate_popup_show(face)
-			else:
-				UI.MotionFX.animate_popup_hide(face)
+		_auto_play_banner.visible = _screen == "play" and auto_on
+	_teaching_advice.visible = _screen == "play" and _teaching_enabled and not auto_on and not _teaching_status.text.is_empty()
 	if _auto_play_style_active != auto_play:
 		_auto_play_style_active = auto_play
 		if auto_play:
@@ -1809,7 +1890,7 @@ func _toggle_teaching() -> void:
 		_request_teaching()
 	else:
 		_teaching.cancel()
-		_teaching_status.text = ""
+		_set_teaching_advice("")
 		if is_instance_valid(_table):
 			_table.set_hint_tile(-1)
 
@@ -1819,7 +1900,7 @@ func _request_teaching() -> void:
 		return
 	if _choices().is_empty():
 		_teaching.cancel()
-		_teaching_status.text = "等待你的操作"
+		_set_teaching_advice("")
 		if is_instance_valid(_table):
 			_table.set_hint_tile(-1)
 		return
@@ -1831,15 +1912,22 @@ func _request_teaching() -> void:
 		room_copy["difficulty"] = coach_level
 		coach_view["room"] = room_copy
 	if _teaching.recommend(coach_view):
-		if _teaching_status.text.is_empty() or _teaching_status.text == "等待你的操作":
-			_teaching_status.text = "正在分析"
+		if _teaching_status.text.is_empty(): _set_teaching_advice("正在分析")
+
+func _set_teaching_advice(text: String, action: String = "", tile_id: int = -1) -> void:
+	_teaching_status.text = text
+	_teaching_advice.visible = _screen == "play" and _teaching_enabled and not _auto_play_active() and not text.is_empty()
+	_recommended_action = action
+	_recommended_tile = tile_id
+	for button in _buttons.get_children():
+		button.recommended = button.action == action and (button.tile_id < 0 or button.tile_id == tile_id)
 
 
 func _receive_teaching(result: Dictionary) -> void:
 	if not is_instance_valid(_teaching_status) or not _tile_action.is_empty():
 		return
 	if not _teaching_enabled or _screen != "play" or result.is_empty():
-		_teaching_status.text = ""
+		_set_teaching_advice("")
 		if is_instance_valid(_table):
 			_table.set_hint_tile(-1)
 		return
@@ -1847,28 +1935,30 @@ func _receive_teaching(result: Dictionary) -> void:
 		if is_instance_valid(_table):
 			_table.set_hint_tile(-1)
 		return
-	var display_text := str(result.get("coach_summary", result.message))
-	_teaching_status.text = display_text
+	var rec_action := str(result.get("action", ""))
+	var rec_id := int(result.get("tile_id", -1))
+	var sentence := str(result.message).trim_suffix("。").split("，", true, 1)
+	var reasons = result.get("reasons", [])
+	var reason := str(reasons[0]) if not reasons.is_empty() else (sentence[1] if sentence.size() > 1 else "")
+	var display_text: String = sentence[0] + "。"
+	if not reason.is_empty():
+		display_text += "\n" + reason.replace("\n", " ").trim_suffix("。") + "。"
+	_set_teaching_advice(display_text, rec_action, rec_id)
 	if is_instance_valid(_table):
-		var rec_action := str(result.get("action", ""))
-		var rec_id := int(result.get("tile_id", -1))
 		var playable: bool = rec_id >= 0 and rec_action in ["discard", "ready", "concealed_kong", "add_kong"] and _choices().get(rec_action + "_ids", []).has(rec_id)
 		_table.set_hint_tile(rec_id if playable else -1)
-	if is_instance_valid(_ting_overlay) and not display_text.is_empty():
-		var coach_mode := str(result.get("coach_mode", ""))
-		var prefix := "职业参谋 · " if coach_mode == "pro" else "大师参谋 · " if coach_mode == "master" else "出牌提示 · "
-		_ting_overlay.show_toast(prefix + display_text, 2.8 if coach_mode in ["pro", "master"] else 2.2)
 
 func _refresh_smart_assist() -> void:
-	var enabled: bool = bool(_settings.profile().get("smart_hints", true)) and _screen == "play" and not _round_projection.is_empty() and not _view.is_empty()
-	if not enabled:
+	if _screen != "play" or _round_projection.is_empty() or _view.is_empty():
 		if is_instance_valid(_ting_overlay):
 			_ting_overlay.clear_all()
 		if is_instance_valid(_table):
 			_table.set_match_highlight("")
 		return
+	var enabled: bool = _settings.profile().smart_hints
 	var viewer := int(_view.get("seat", -1))
 	var selected_id := int(_order.view().selected_id)
+	if not _choices().get("discard_ids", []).has(selected_id): selected_id = -1
 	if is_instance_valid(_ting_overlay):
 		var badge_anchor := Rect2()
 		if _identities.size() > 0 and is_instance_valid(_identities[0]):
@@ -1877,16 +1967,17 @@ func _refresh_smart_assist() -> void:
 		var lifted_pt := Vector2(-1.0, -1.0)
 		if selected_id >= 0 and is_instance_valid(_table) and _table.tiles.has(selected_id):
 			var node: MeshInstance3D = _table.tiles[selected_id]
+			var lifted_pose: Transform3D = _table.global_transform * _table._destinations.get(selected_id, node.transform)
 			var top_y := INF
 			var sum_x := 0.0
 			for c in 8:
-				var pt := _table_screen_point(node.global_transform * node.get_aabb().get_endpoint(c))
+				var pt := _table_screen_point(lifted_pose * node.get_aabb().get_endpoint(c))
 				top_y = minf(top_y, pt.y)
 				sum_x += pt.x
 			lifted_pt = Vector2(sum_x / 8.0, top_y) - _ting_overlay.global_position
-		_ting_overlay.sync_state(_round_projection, viewer, selected_id, true, badge_anchor, lifted_pt)
+		_ting_overlay.sync_state(_round_projection, viewer, selected_id, enabled, badge_anchor, lifted_pt)
 	var match_value := ""
-	if selected_id >= 0 and viewer >= 0 and viewer < _round_projection.get("players", []).size():
+	if enabled and selected_id >= 0 and viewer >= 0 and viewer < _round_projection.get("players", []).size():
 		for face in _round_projection.players[viewer].get("hand", []):
 			if int(face.get("id", -1)) == selected_id:
 				match_value = str(face.get("value", ""))
@@ -1917,26 +2008,35 @@ func _layout_conflict(_seat: int, _group: String) -> void:
 func _refresh_actions() -> void:
 	if is_instance_valid(_clock_face): _clock_face.apply_quality(_table.quality)
 	var choices := _choices()
+	var responding: bool = _round_projection.get("phase") == "response"
+	var response_value := str(choices.get("value", "")) if responding else ""
 	var key := choices.duplicate(true)
 	key["auto_play"] = _auto_play_active()
 	key["own_hand_moving"] = _own_turn_hand_moving()
+	key["response_value"] = response_value
 	if key == _action_key:
 		for button in _buttons.get_children():
 			if button.has_method("apply_quality"): button.apply_quality(_table.quality)
 		return
 	_action_key = key
 	var disabled: bool = key.auto_play or key.own_hand_moving
+	var actions: Array = choices.get("actions", [])
+	_response_tile_face.texture = TileArt.face(response_value) if not response_value.is_empty() else null
+	_response_preview.visible = _response_tile_face.texture != null and not key.auto_play
+	_table.set_response_highlight(response_value if not key.auto_play and (actions.has("pong") or actions.has("kong")) else "")
 	for button in _buttons.get_children():
 		_buttons.remove_child(button)
 		button.queue_free()
 	for action in ACTION_ORDER:
-		if not choices.get("actions",[]).has(action):continue
+		if not actions.has(action):continue
 		if action in ["concealed_kong", "add_kong"]:
 			var ids: Array = choices.get(action + "_ids", [])
 			for face in _round_projection.players[int(_view.seat)].hand:
 				if not ids.has(face.id):
 					continue
 				var button := TableActionButton.new();button.configure(action,ACTION_NAMES[action], _pick_kong.bind(action, int(face.id), int(choices.prompt_id)))
+				button.tile_id = int(face.id)
+				button.recommended = action == _recommended_action and button.tile_id == _recommended_tile
 				button.apply_quality(_table.quality)
 				button.icon = TileArt.face(face.value)
 				button.add_theme_constant_override("icon_max_width", 24)
@@ -1946,6 +2046,7 @@ func _refresh_actions() -> void:
 				_buttons.add_child(button)
 		elif ACTION_NAMES.has(action):
 			var button := TableActionButton.new();button.configure(action,ACTION_NAMES[action], _pick_action.bind(action))
+			button.recommended = action == _recommended_action
 			button.apply_quality(_table.quality)
 			button.disabled = disabled
 			_buttons.add_child(button)
@@ -1960,27 +2061,50 @@ func _refresh_actions() -> void:
 
 func _fit_action_buttons(queue_layout: bool = true) -> void:
 	if not is_instance_valid(_buttons) or not _page_key.is_empty(): return
-	var count:=_buttons.get_child_count()
-	if count==0: return
-	var area:=capture_hud_item("actions")
-	var width:float=float(area.width)*_safe.size.x
-	var height:float=float(area.height)*_safe.size.y
-	var slots := maxi(4, count)
-	var sep := 10 if count <= 4 else 8
-	var wanted:float=float(area.get("button_scale",1))*90*_safe.size.y/692.0 if area.has("button_scale") else 90
-	var diameter := clampf(minf(wanted, minf(height, (width - (slots - 1) * sep) / slots)), 52.0, 120.0)
-	for button in _buttons.get_children(): button.custom_minimum_size=Vector2(diameter,diameter);button.queue_redraw()
-	_buttons.add_theme_constant_override("separation", sep)
-	_buttons.offset_right=-8
-	_buttons.offset_left=-8-count*diameter-(count-1)*sep
-	_buttons.offset_bottom=-maxf(144,_safe.size.y*0.23)
-	_buttons.offset_top=_buttons.offset_bottom-diameter
+	var buttons := _buttons.get_children()
+	var count := buttons.size()
+	if count == 0: return
+	var fixed_slots: bool = (_round_projection.get("phase") == "response" or buttons.any(func(button): return button.action == "self_win")) \
+		and buttons.all(func(button): return HudLayout.RESPONSE_SLOTS.has(button.action))
+	var extent := Vector2.ZERO
+	if fixed_slots:
+		var factor := UI.scale_factor(_ui_scale_level)
+		extent = HudLayout.RESPONSE_SIZE * factor
+		for button in buttons:
+			var slot: Rect2 = HudLayout.RESPONSE_SLOTS[button.action]
+			button.custom_minimum_size = slot.size * factor
+			button.size = button.custom_minimum_size
+			button.position = slot.position * factor
+		_response_preview.size = Vector2(76, 106) * factor
+		_response_preview.position = Vector2(-92, 4) * factor
+	else:
+		var area := capture_hud_item("actions")
+		var width: float = float(area.width) * _safe.size.x
+		var height: float = float(area.height) * _safe.size.y
+		var slots := maxi(4, count)
+		var sep := 10 if count <= 4 else 8
+		var wanted: float = float(area.get("button_scale", 1)) * 90 * _safe.size.y / 692.0 if area.has("button_scale") else 90
+		var diameter := clampf(minf(wanted, minf(height, (width - (slots - 1) * sep) / slots)), 52.0, 120.0)
+		extent.y = maxf(diameter, 114.0) if buttons.any(func(button): return button.action in ["win", "self_win"]) else diameter
+		for button in buttons:
+			var side: float = extent.y if button.action in ["win", "self_win"] else diameter
+			button.custom_minimum_size = Vector2.ONE * side
+			button.size = button.custom_minimum_size
+			button.position = Vector2(extent.x, (extent.y - side) * 0.5)
+			extent.x += side + sep
+		extent.x -= sep
+		_buttons.add_theme_constant_override("separation", sep)
+	_buttons.offset_right = -8
+	_buttons.offset_left = -8 - extent.x
+	_buttons.offset_bottom = -maxf(144, _safe.size.y * 0.23)
+	_buttons.offset_top = _buttons.offset_bottom - extent.y
 	if queue_layout:_queue_hud_layout()
 
 func _hud_items() -> Dictionary:
 	if not _page_key.is_empty():return _editable_items()
 	var items:Dictionary=_table.custom_profile.data.get("hud",{}).duplicate(true) if _table.custom_profile else {}
 	if not items.has("actions"):items.actions=_default_action_row()
+	if items.has("advice") and not items.advice.get("visible", true): items.erase("advice")
 	for key in HIDDEN_HUD:
 		if not items.has(key):items[key]=HudLayout.capture(_hud_controls[key],_safe)
 		if not items[key].has("visible"):items[key].visible=false
@@ -2080,12 +2204,17 @@ func _apply_hud_layout() -> void:
 func _clear_action_strip() -> void:
 	if not _buttons.is_visible_in_tree(): return
 	var strip := _buttons.get_global_rect()
+	if _response_preview.visible: strip = strip.merge(_response_preview.get_global_rect())
 	var obstacles: Array[Rect2] = []
+	var last_discard := int(_round_projection.get("last_discard", {}).get("tile_id", -1))
 	# Project the landing positions so the row clears tiles that are still moving into place.
 	for key in _table.tiles:
 		var tile: MeshInstance3D = _table.tiles[key]
-		if tile.get_meta("seat", -1) != _table.viewer or tile.get_meta("zone", "") not in ["meld", "chicken"]: continue
-		var pose: Transform3D = _table.global_transform * _table._destinations[key]
+		var zone := str(tile.get_meta("zone", ""))
+		var own_tile: bool = tile.get_meta("seat", -1) == _table.viewer and zone in ["hand", "meld", "chicken"]
+		var latest_discard: bool = zone == "discard" and key is int and key == last_discard
+		if not own_tile and not latest_discard: continue
+		var pose: Transform3D = _table.global_transform * _table._destinations.get(key, tile.transform)
 		var box := tile.get_aabb()
 		var bounds := Rect2(_table_screen_point(pose * box.position), Vector2.ZERO)
 		for corner in range(1, 8):
@@ -2325,8 +2454,11 @@ func _submit_action(action: String, tile_id: int, confirmed_swipe: bool = false)
 			return
 		if not review_snapshot.is_empty():
 			_coach_tracker.record_submission(review_snapshot, action, tile_id)
+	_vibrate(ACTION_HAPTICS_MS.get(action, 0))
 	if is_instance_valid(_table):
 		_table.set_hint_tile(-1)
+	if action in ["discard", "ready"]:
+		_ting_overlay.hide_selected_tile()
 	if _tile_action.is_empty():
 		_show_table_notice()
 	else:
@@ -2359,6 +2491,20 @@ func _tile_clicked(tile_id: int) -> void:
 		_submit_action("discard", ready_to_discard)
 	else:
 		_play_cue("tile_select")
+		if _order.view().selected_id == tile_id:
+			_vibrate(10)
+
+func _blocked_discard_clicked(tile_id: int) -> void:
+	if _screen != "play" or is_instance_valid(_leave_overlay) or _auto_play_active() or _waiting_for_foreground(): return
+	var own: Dictionary = _round_projection.players[int(_view.seat)]
+	var melds: Array = own.melds
+	var tile: MeshInstance3D = _table.tiles[tile_id]
+	var reason := "这张牌本回合不能打出"
+	if own.ready:
+		reason = "已报听，本回合不能手动出牌"
+	elif own.draw_id < 0 and not melds.is_empty() and melds.back().kind == "pung" and melds.back().tile == tile.get_meta("value"):
+		reason = "碰牌后，本回合不能打出同值牌"
+	_ting_overlay.show_toast(reason)
 
 
 func _swipe_discard(tile_id: int) -> void:

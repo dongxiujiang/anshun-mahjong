@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 const UI := preload("res://src/app/AppTheme.gd")
+const AppSettings := preload("res://src/app/AppSettings.gd")
 const VoicePacks := preload("res://src/audio/VoicePacks.gd")
 const TableTheme := preload("res://src/presentation/TableTheme.gd")
 const AiPlayer := preload("res://src/ai/AiPlayer.gd")
@@ -14,6 +15,10 @@ signal cancelled
 signal edit_profile_requested
 signal check_update_requested
 signal table_requested
+signal ui_scale_changed(level: int)
+signal tile_skin_changed(id: String)
+signal performance_changed(fps_cap: int, smart_fps: bool, clear_priority: bool)
+signal accessibility_changed(haptics: bool, reduce_motion: bool)
 
 var _fields := {}
 var _error: Label
@@ -31,9 +36,14 @@ var _operation_notice: Control
 var _previous_tab := 0
 var _profile_button: Button
 var record_controls: Control
+var _scale_buttons: Array[Button] = []
+var _ui_scale := 0
+var _requested_fps_cap := 60
+var _care_restore := {}
 
 
-func build(profile: Dictionary, can_edit_profile: bool) -> void:
+func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary = {}) -> void:
+	_care_restore = care_before.duplicate()
 	add_theme_constant_override("separation", 8)
 
 	var header := HBoxContainer.new()
@@ -63,6 +73,7 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 
 	# 页签 1：对局（双栏分区：左侧牌桌外观与提示 + 右侧理牌与对局规则，零滚动完整展示）
 	content = _page("对局", "match")
+	_build_scale_row(content, profile.get("ui_scale", 0))
 	var match_cols := HBoxContainer.new()
 	match_cols.add_theme_constant_override("separation", 14)
 	match_cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -71,13 +82,31 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	var look_fields := _section_card(match_cols, "牌桌外观与辅助")
 	var theme_opt := _option_with_swatch(look_fields, "牌桌主题", "table_theme", TableTheme.table_labels(), TableTheme.TABLE_ORDER, profile.get("table_theme", "jade_classic"), true)
 	_option_with_swatch(look_fields, "牌背样式", "tile_back", TableTheme.tile_back_labels(), TableTheme.TILE_BACK_ORDER, profile.get("tile_back", "jade"), false)
+	var skin := _option(look_fields, "牌面样式", "tile_skin", ["经典", "清晰牌面", "色弱友好"],
+		["classic", "clear", "colorblind"], profile.get("tile_skin", "classic"))
+	skin.item_selected.connect(func(index: int): tile_skin_changed.emit(str(skin.get_item_metadata(index))))
 	_toggle(look_fields, "省电帧率 (30 FPS)", "power_save", profile.get("power_save", false))
 	var qualities := UI.MotionFX.MotionConfig.QUALITY_LABELS
 	_option(look_fields, "画质", "quality", qualities.values(), qualities.keys(), profile.quality)
+	var fps_option := _option(look_fields, "帧率上限", "fps_cap", [], [], profile.fps_cap)
+	_fill_fps_options(profile.fps_cap)
+	_toggle(look_fields, "智能降帧", "smart_fps", profile.smart_fps)
+	_toggle(look_fields, "清晰优先", "clear_priority", profile.clear_priority)
+	fps_option.item_selected.connect(func(index: int):
+		_requested_fps_cap = int(fps_option.get_item_metadata(index))
+		_preview_performance())
+	for id in ["smart_fps", "clear_priority"]:
+		_fields[id].toggled.connect(func(_pressed: bool): _preview_performance())
 	_toggle(look_fields, "听牌与同牌提示", "smart_hints", profile.get("smart_hints", true))
 	_toggle(look_fields, "AI出牌参谋", "teaching_enabled", profile.get("teaching_enabled", false))
 
-	var play_fields := _section_card(match_cols, "理牌与对局习惯")
+	var play_fields := _section_card(match_cols, "操作习惯与关怀")
+	_toggle(play_fields, "关怀模式", "care_mode", profile.care_mode)
+	_toggle(play_fields, "触觉反馈", "haptics", profile.haptics)
+	_toggle(play_fields, "减少动效", "reduce_motion", profile.reduce_motion)
+	_fields.care_mode.toggled.connect(_toggle_care)
+	for key in ["haptics", "reduce_motion"]:
+		_fields[key].toggled.connect(func(_pressed: bool): _preview_accessibility())
 	_option(play_fields, "拿牌动作", "draw_style", ["A", "B", "随机"], ["a", "b", "random"], profile.draw_style)
 	_option(play_fields, "花色顺序", "suit_order", ["万 · 条 · 筒", "万 · 筒 · 条", "条 · 万 · 筒", "条 · 筒 · 万", "筒 · 万 · 条", "筒 · 条 · 万"], SUIT_ORDERS, profile.suit_order)
 	_option(play_fields, "理牌优先", "hand_priority", ["多张优先", "大牌优先"], ["multiple", "pattern"], profile.hand_priority)
@@ -141,9 +170,13 @@ func build(profile: Dictionary, can_edit_profile: bool) -> void:
 	UI.focus_later(profile_button if can_edit_profile else theme_opt)
 
 
-func reset_values(profile: Dictionary, can_edit_profile: bool) -> void:
+func reset_values(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary = {}) -> void:
+	_care_restore = care_before.duplicate()
+	_ui_scale = int(profile.get("ui_scale", 0))
+	_scale_buttons[_ui_scale].set_pressed_no_signal(true)
+	_fill_fps_options(profile.fps_cap)
 	for key in _fields:
-		if not profile.has(key): continue
+		if key == "fps_cap" or not profile.has(key): continue
 		var field: Control = _fields[key]
 		if field is OptionButton:
 			for index in field.item_count:
@@ -152,7 +185,7 @@ func reset_values(profile: Dictionary, can_edit_profile: bool) -> void:
 					field.item_selected.emit(index)
 					break
 		elif field is CheckButton:
-			field.button_pressed = profile[key]
+			_set_toggle_value(field, profile[key])
 		elif field is HSlider:
 			field.value = profile[key]
 	_profile_button.visible = can_edit_profile
@@ -192,6 +225,84 @@ func _page(title: String, id: String) -> VBoxContainer:
 	page.add_theme_constant_override("separation", 12)
 	margin.add_child(page)
 	return page
+
+
+func _build_scale_row(parent: VBoxContainer, level: int) -> void:
+	_ui_scale = level
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	parent.add_child(row)
+	row.add_child(UI.label("界面大小", 27, UI.GOLD))
+	var group := ButtonGroup.new()
+	for index in UI.UI_SCALES.size():
+		var button := UI.button(["标准", "大", "特大"][index], _select_ui_scale.bind(index))
+		button.toggle_mode = true
+		button.button_group = group
+		button.custom_minimum_size.y = 86
+		button.add_theme_font_size_override("font_size", 27)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.set_pressed_no_signal(index == level)
+		row.add_child(button)
+		_scale_buttons.append(button)
+
+
+func _select_ui_scale(level: int) -> void:
+	if level == _ui_scale: return
+	_ui_scale = level
+	ui_scale_changed.emit(level)
+
+func _fill_fps_options(configured: int) -> void:
+	_requested_fps_cap = configured
+	var option: OptionButton = _fields.fps_cap
+	option.clear()
+	var caps := UI.MotionFX.MotionConfig.available_fps_caps(DisplayServer.screen_get_refresh_rate())
+	for cap in caps:
+		option.add_item("%d FPS" % cap)
+		option.set_item_metadata(option.item_count - 1, cap)
+	option.disabled = caps.is_empty()
+	if caps.is_empty():
+		option.text = "低于 30 Hz"
+	else:
+		option.select(caps.find(mini(configured, caps.back())))
+
+func _preview_performance() -> void:
+	performance_changed.emit(_requested_fps_cap, _fields.smart_fps.button_pressed, _fields.clear_priority.button_pressed)
+
+
+func _preview_accessibility() -> void:
+	accessibility_changed.emit(_fields.haptics.button_pressed, _fields.reduce_motion.button_pressed)
+
+
+func care_restore() -> Dictionary:
+	return _care_restore.duplicate()
+
+
+func _toggle_care(enabled: bool) -> void:
+	var preferences := _care_restore
+	if enabled:
+		_care_restore = AppSettings.care_snapshot(values(), AppSettings.DEFAULTS)
+		preferences = AppSettings.CARE_PRESET
+	elif preferences.is_empty():
+		preferences = AppSettings.care_snapshot({}, AppSettings.DEFAULTS)
+	if not enabled:
+		_care_restore = {}
+	_scale_buttons[preferences.ui_scale].set_pressed_no_signal(true)
+	_select_ui_scale(preferences.ui_scale)
+	var skin: OptionButton = _fields.tile_skin
+	for index in skin.item_count:
+		if skin.get_item_metadata(index) == preferences.tile_skin:
+			skin.select(index)
+			break
+	for key in ["clear_priority", "haptics", "reduce_motion"]:
+		_set_toggle_value(_fields[key], preferences[key])
+	tile_skin_changed.emit(preferences.tile_skin)
+	_preview_performance()
+	_preview_accessibility()
+
+
+static func _set_toggle_value(field: CheckButton, value: bool) -> void:
+	field.set_pressed_no_signal(value)
+	field.text = "已开启" if value else "已关闭"
 
 
 func _section_card(parent: Control, heading: String) -> GridContainer:
@@ -470,8 +581,9 @@ func _option_with_swatch(fields: GridContainer, text: String, key: String, label
 
 
 func values() -> Dictionary:
-	var changes := {}
+	var changes := {"ui_scale": _ui_scale, "fps_cap": _requested_fps_cap}
 	for key in _fields:
+		if key == "fps_cap": continue
 		var field: Control = _fields[key]
 		if field is OptionButton:
 			changes[key] = field.get_item_metadata(field.selected)

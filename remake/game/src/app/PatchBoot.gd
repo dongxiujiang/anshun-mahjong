@@ -83,12 +83,39 @@ static func pack_size(patch: Dictionary) -> int:
 	var value = patch.get("size_bytes", patch.get("size", 0))
 	return int(value) if value is int or value is float else 0
 
+static func verified_hotpatch_catalog(manifest: Dictionary) -> Dictionary:
+	var payload = manifest.get("signed_hotpatches")
+	var signature = manifest.get("signature")
+	var public_key := str(ProjectSettings.get_setting("updates/manifest_public_key", ""))
+	if not payload is String or not signature is String or public_key.is_empty() or signature.is_empty(): return {}
+	var base64 := RegEx.new()
+	base64.compile("\\A(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\\z")
+	if base64.search(signature) == null or base64.search(public_key) == null: return {}
+	var key := CryptoKey.new()
+	if key.load_from_string(Marshalls.base64_to_utf8(public_key), true) != OK: return {}
+	if not Crypto.new().verify(HashingContext.HASH_SHA256, payload.sha256_buffer(), Marshalls.base64_to_raw(signature), key): return {}
+	var signed = JSON.parse_string(payload)
+	return signed if signed is Dictionary and signed.get("hotpatches") is Array else {}
+
+func _authorized_patch(patch: Dictionary) -> bool:
+	return not OS.has_feature("template") or matches_signed_patch(patch)
+
+static func matches_signed_patch(patch: Dictionary) -> bool:
+	var proof = patch.get("authorization")
+	if not proof is Dictionary: return false
+	var signed := verified_hotpatch_catalog(proof)
+	var keys := ["version", "base_version", "base_id", "engine", "platform", "filename", "sha256", "size_bytes"]
+	for entry in signed.get("hotpatches", []):
+		if not entry is Dictionary: continue
+		if keys.all(func(key): return entry.has(key) and entry[key] == patch.get(key)): return true
+	return false
+
 func _pack_path(patch: Dictionary) -> String:
 	return packs_directory.path_join(str(patch.get("sha256", "")) + ".pck")
 
 func valid_pack(patch: Dictionary) -> bool:
 	var sha := str(patch.get("sha256", ""))
-	if not compatible(patch) or not valid_sha256(sha): return false
+	if not compatible(patch) or not valid_sha256(sha) or not _authorized_patch(patch): return false
 	var path := _pack_path(patch)
 	if not FileAccess.file_exists(path): return false
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -183,7 +210,7 @@ func _mount(patch: Dictionary) -> bool:
 
 func stage_patch(source_path: String, patch: Dictionary) -> bool:
 	var sha := str(patch.get("sha256", ""))
-	if not enabled or not compatible(patch) or not valid_sha256(sha) or not safe_filename(str(patch.get("filename", ""))): return false
+	if not enabled or not compatible(patch) or not valid_sha256(sha) or not safe_filename(str(patch.get("filename", ""))) or not _authorized_patch(patch): return false
 	if not FileAccess.file_exists(source_path) or FileAccess.get_sha256(source_path).to_lower() != sha: return false
 	var source := FileAccess.open(source_path, FileAccess.READ)
 	if source == null: return false

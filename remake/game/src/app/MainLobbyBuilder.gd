@@ -16,8 +16,8 @@ const AiPlayer := preload("res://src/ai/AiPlayer.gd")
 const WINDS := ["东", "南", "西", "北"]
 const MODE_NAMES := {"solo": "单机", "online": "在线"}
 
-static func menu_theme() -> Theme:
-	var result := UI.menu_theme()
+static func menu_theme(ui_scale: int = 0) -> Theme:
+	var result := UI.menu_theme(ui_scale)
 	if not MotionConfig.value("panel", "shadow_enabled"):
 		for type in result.get_type_list():
 			for key in result.get_stylebox_list(type):
@@ -137,7 +137,7 @@ static func _focus_when_ready(target: WeakRef) -> void:
 
 static func _lobby_page(app) -> VBoxContainer:
 	var margin := MarginContainer.new()
-	margin.theme = menu_theme()
+	margin.theme = menu_theme(app._ui_scale_level)
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 22 if side in ["left", "right"] else 10)
 	var content := VBoxContainer.new()
@@ -512,16 +512,23 @@ static func build_settings(app) -> void:
 	var settings_view = SettingsPanel.new()
 	app._room_settings_panel = settings_view
 	var profile = app._settings.profile()
+	var care_before: Dictionary = app._settings.care_restore() if app._settings_draft.is_empty() else app._settings_care_draft
 	profile.merge(app._settings_draft, true)
 	app._settings_draft.clear()
-	settings_view.build(profile, app._can_edit_profile())
+	app._settings_care_draft = {}
+	settings_view.build(profile, app._can_edit_profile(), care_before)
 	content.add_child(settings_view)
 	settings_view.check_update_requested.connect(app._open_update_dialog.bind(true))
+	settings_view.ui_scale_changed.connect(app._apply_ui_scale)
+	settings_view.tile_skin_changed.connect(app.TileArt.apply_skin)
+	settings_view.performance_changed.connect(app._apply_performance)
+	settings_view.accessibility_changed.connect(app._apply_accessibility)
 	app._sync_room_settings()
 	settings_view.edit_profile_requested.connect(func():
 		if app._screen != "settings":
 			return
 		app._settings_draft = settings_view.values()
+		app._settings_care_draft = settings_view.care_restore()
 		app._before_profile = "settings"
 		app._show("profile_edit" if app._can_edit_profile() else "settings")
 	)
@@ -540,7 +547,7 @@ static func build_settings(app) -> void:
 				if not ok_diff or not ok_seats:
 					settings_view.show_error("房间设置未能发送，请确认连接后重试。")
 					return
-		if not app._settings.update(personal):
+		if not app._settings.update(personal, settings_view.care_restore()):
 			settings_view.show_error("保存失败，请重试。")
 			return
 		app._cancel_sort()
@@ -551,10 +558,10 @@ static func build_settings(app) -> void:
 		if not app._teaching_enabled:
 			if is_instance_valid(app._teaching):app._teaching.cancel()
 			if is_instance_valid(app._table):app._table.set_hint_tile(-1)
-			app._teaching_status.text=""
+			app._set_teaching_advice("")
 		app._apply_sound(app._settings.profile())
 		app._apply_quality(values.quality)
-		app._apply_power_save(values.power_save)
+		app._apply_display_preferences(app._settings.profile())
 		app._apply_table_theme(app._settings.profile())
 		if is_instance_valid(app._client) and not app._view.is_empty():
 			app._client.set_draw_style(values.draw_style)
@@ -604,22 +611,29 @@ static func build_hud(app) -> void:
 	nav.add_child(leave_button)
 	app._auto_play_button = UI.button("AI代打", app._toggle_auto_play)
 	nav.add_child(app._auto_play_button)
-	var banner := Button.new()
+	var anchor := CenterContainer.new()
+	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	app._hud.add_child(anchor)
+	anchor.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	anchor.offset_top = 12
+	anchor.offset_bottom = 12
+	var banner := PanelContainer.new()
 	app._auto_play_banner = banner
-	banner.text = "AI 托管中 · 点此恢复手动"
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.z_index = 12
-	banner.add_theme_stylebox_override("normal", UI.elevated_card(Color("#243a25f5"), 20, 6, Color("#d9ad57"), 2, 4))
-	banner.add_theme_stylebox_override("hover", UI.card(Color("#35492af5"), 20, 6, Color("#ffe195"), 2))
-	banner.add_theme_stylebox_override("pressed", UI.card(Color("#172e22f5"), 20, 6, Color("#d9ad57"), 2))
-	banner.add_theme_color_override("font_color", Color("#ffe5a3"))
-	banner.pressed.connect(app._toggle_auto_play)
+	banner.add_theme_stylebox_override("panel", UI.elevated_card(Color("#19392bf5"), 18, 10, UI.GOLD_BORDER, 2, 4))
+	var banner_row := HBoxContainer.new()
+	banner_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_row.add_theme_constant_override("separation", 16)
+	banner.add_child(banner_row)
+	banner_row.add_child(UI.label("AI 代打中", 27, UI.GOLD_BRIGHT))
+	var cancel := UI.button("取消代打", app._toggle_auto_play)
+	app._auto_play_cancel = cancel
+	cancel.custom_minimum_size = Vector2(152, 96)
+	cancel.add_theme_font_size_override("font_size", 27)
+	banner_row.add_child(cancel)
 	banner.hide()
-	app._hud.add_child(banner)
-	banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	banner.offset_left = -148
-	banner.offset_right = 148
-	banner.offset_top = -182
-	banner.offset_bottom = -142
+	anchor.add_child(banner)
 	app._wall_pill = PanelContainer.new()
 	app._wall_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	app._wall_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -672,28 +686,34 @@ static func build_hud(app) -> void:
 	app._table_message = UI.label("", 16)
 	app._table_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notice.add_child(app._table_message)
-	app._teaching_status = UI.label("", 17, UI.INK)
+	var advice := PanelContainer.new()
+	advice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	advice.add_theme_stylebox_override("panel", UI.card(Color("#122e26f5"), 12, 10, UI.GOLD_BORDER, 1))
+	advice.hide()
+	app._teaching_advice = advice
+	anchor.add_child(advice)
+	app._teaching_status = UI.label("", 27, UI.INK)
 	app._teaching_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	app._teaching_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notice.add_child(app._teaching_status)
+	app._teaching_status.max_lines_visible = 2
+	advice.add_child(app._teaching_status)
 	app._sort_status = UI.label("", 16, UI.INK)
 	app._sort_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	app._sort_status.max_lines_visible = 2
 	app._sort_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notice.add_child(app._sort_status)
 	app._sort_status.hide()
-	for anchor in [Control.PRESET_BOTTOM_LEFT, Control.PRESET_CENTER_RIGHT, Control.PRESET_CENTER_TOP, Control.PRESET_CENTER_LEFT]:
+	for seat_anchor in [Control.PRESET_BOTTOM_LEFT, Control.PRESET_CENTER_RIGHT, Control.PRESET_CENTER_TOP, Control.PRESET_CENTER_LEFT]:
 		var badge = PlayerBadge.new()
 		app._hud.add_child(badge)
-		badge.set_anchors_and_offsets_preset(anchor)
-		if anchor == Control.PRESET_CENTER_TOP:
+		badge.set_anchors_and_offsets_preset(seat_anchor)
+		if seat_anchor == Control.PRESET_CENTER_TOP:
 			badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 			badge.offset_left = -80
 			badge.offset_right = 80
-		elif anchor == Control.PRESET_BOTTOM_LEFT:
+		elif seat_anchor == Control.PRESET_BOTTOM_LEFT:
 			badge.offset_top = -68
 			badge.offset_right = 170
-		elif anchor == Control.PRESET_CENTER_RIGHT:
+		elif seat_anchor == Control.PRESET_CENTER_RIGHT:
 			badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 			badge.offset_left = -130
 			badge.offset_top = -31
@@ -705,19 +725,30 @@ static func build_hud(app) -> void:
 		badge.player_pressed.connect(app._identity_pressed)
 		badge.resized.connect(app._queue_hud_layout)
 		app._identities.append(badge)
-	app._buttons = HBoxContainer.new()
+	app._buttons = Control.new()
 	app._buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	app._buttons.alignment = BoxContainer.ALIGNMENT_END
 	app._hud.add_child(app._buttons)
 	app._buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	app._buttons.offset_left = -780
 	app._buttons.offset_top = -57
 	app._buttons.add_theme_constant_override("separation",12)
+	var preview := PanelContainer.new()
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.add_theme_stylebox_override("panel", UI.card(Color("#142c24f5"), 10, 5, UI.GOLD_BORDER, 1))
+	preview.hide()
+	app._response_preview = preview
+	app._buttons.add_child(preview, false, Node.INTERNAL_MODE_FRONT)
+	var face := TextureRect.new()
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.add_child(face)
+	app._response_tile_face = face
 	app._buttons.resized.connect(app._queue_hud_layout)
 	app._buttons.minimum_size_changed.connect(app._queue_hud_layout)
 	app._hud_controls = {"settings": nav.get_child(0), "leave": nav.get_child(1), "auto_play": app._auto_play_button,
 		"teaching": app._teaching_button, "restore": app._restore_button,
-		"clock": app._clock_face, "notice": app._table_message, "advice": app._teaching_status, "actions": app._buttons,
+		"clock": app._clock_face, "notice": app._table_message, "advice": advice, "actions": app._buttons,
 		"sorting":app._sort_button,"arrangement":app._sort_status}
 	for index in 4: app._hud_controls["player/" + str(index)] = app._identities[index]
 	app._hud.resized.connect(app._queue_hud_layout)
@@ -731,10 +762,12 @@ static func build_settlement(app) -> void:
 	app._settlement_peeking = false
 	app._retire_next_round()
 	var final_view = SettlementView.new()
+	final_view.theme = menu_theme(app._ui_scale_level)
 	app._frame.add_child(final_view)
 	var record = app._record_controls() if not app.table_play_only and int(result.get("viewer_seat", -1)) >= 0 else null
 	var review_cb: Callable = app._settlement_review_callback()
 	final_view.show_result(result, app._mode, app._request_leave, app._prepare_next_round, record, app.table_play_only, app._toggle_settlement_peek, app._open_seat_picker, review_cb)
+	final_view._footer.add_theme_constant_override("separation", ceili(16.0 * UI.scale_factor(app._ui_scale_level)))
 	app._next_round_button = final_view.next_button
 	if app.table_play_only:
 		final_view.minimum_size_changed.connect(app._queue_hud_layout)

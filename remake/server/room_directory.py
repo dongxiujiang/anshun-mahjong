@@ -340,6 +340,7 @@ class HttpServer(ThreadingHTTPServer):
         resolved_prefix = download_redirect_prefix if download_redirect_prefix else os.getenv("DONGXIU_DOWNLOAD_REDIRECT_PREFIX", "")
         self.records_key = os.getenv("RECORDS_API_KEY", "")
         self.slots = threading.BoundedSemaphore(32)
+        self.download_slots = threading.BoundedSemaphore(6)
         self.trusted_proxies = tuple(ipaddress.ip_network(value, strict=False) for value in trusted_proxies)
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
@@ -554,19 +555,26 @@ class Handler(BaseHTTPRequestHandler):
                 if file_path is None:
                     self._reply(404, {"error": "安装包不存在"})
                     return
-                if not head_only:
-                    range_hdr = self.headers.get("Range", "")
-                    if not range_hdr or range_hdr.startswith("bytes=0-"):
-                        self.server.portal.record_download(filename)
-                if redirect:
-                    self.send_response(HTTPStatus.FOUND)
-                    self.send_header("Location", redirect)
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                else:
-                    ctype = "application/vnd.android.package-archive" if filename.endswith(".apk") else "application/octet-stream"
-                    self._serve_file(file_path, ctype, "no-store", head_only=head_only, attachment_name=filename)
+                streaming = not head_only and redirect is None
+                if streaming and not self.server.download_slots.acquire(blocking=False):
+                    raise DirectoryError(503, "下载服务繁忙，请稍后重试")
+                try:
+                    if not head_only:
+                        range_hdr = self.headers.get("Range", "")
+                        if not range_hdr or range_hdr.startswith("bytes=0-"):
+                            self.server.portal.record_download(filename)
+                    if redirect:
+                        self.send_response(HTTPStatus.FOUND)
+                        self.send_header("Location", redirect)
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                    else:
+                        ctype = "application/vnd.android.package-archive" if filename.endswith(".apk") else "application/octet-stream"
+                        self._serve_file(file_path, ctype, "no-store", head_only=head_only, attachment_name=filename)
+                finally:
+                    if streaming:
+                        self.server.download_slots.release()
             elif path == "/v1/rooms":
                 self._reply(200, {"rooms": directory.list_rooms()})
             elif path == "/v1/gme-auth":
@@ -664,7 +672,7 @@ def main():
     parser.add_argument("--certfile")
     parser.add_argument("--keyfile")
     parser.add_argument("--trusted-proxy", action="append", default=[], help="Explicitly trusted reverse proxy IP or subnet")
-    parser.add_argument("--record-limit", type=int, default=100, help="Maximum archived diagnostic rounds")
+    parser.add_argument("--record-limit", type=int, default=100, help="Archived diagnostic rounds per source group (verified online or solo/LAN)")
     parser.add_argument("--web-dir", type=Path, default=Path(__file__).resolve().parents[1] / "web", help="Official web frontend directory")
     parser.add_argument("--downloads-dir", type=Path, default=None, help="Downloadable client release directory")
     parser.add_argument("--download-redirect-prefix", default="", help="Optional static URL prefix (e.g. /updates/) for fast Nginx APK downloads")

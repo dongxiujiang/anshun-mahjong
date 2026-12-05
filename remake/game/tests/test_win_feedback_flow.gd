@@ -29,6 +29,8 @@ func _deck(red:int,owner:int)->Array:
 func _case(self_draw:bool)->void:
 	var folder:="user://feedback-flow-"+str(Time.get_ticks_usec());DirAccess.make_dir_absolute(folder)
 	var app=Main.instantiate();app._settings=Settings.new(folder.path_join("profile.cfg"));app._settings.save_profile("反馈检查",1)
+	if self_draw:
+		check(app._settings.update({"care_mode": true}), "care preset saves before starting a round")
 	root.add_child(app);await process_frame
 	app._choose_mode("solo")
 	var host=app._client._host
@@ -60,9 +62,16 @@ func _case(self_draw:bool)->void:
 	if not flip_tile.is_empty():
 		check(app._round_projection.phase=="settled" and app._flip_reveal.visible and app._flip_reveal.flip_tile_value==flip_tile and app._screen=="play","flip chicken reveal appears clearly before settlement panel covers the board")
 		check(app._win_feedback.visible and app._win_feedback._title.text==("自摸" if self_draw else "胡"),"real finish event triggers the matching reference-style presentation")
-		app._flip_reveal.finish_now()
+		var reveal = app._flip_reveal
+		check(reveal._hold_seconds == (3.5 if self_draw else 1.1), "care mode extends the flip hold")
+		check(reveal._continue_button.is_visible_in_tree() and reveal._continue_button.custom_minimum_size.y >= 86,
+			"reveal keeps a reachable continue button")
+		reveal._continue_button.pressed.emit()
 		await process_frame
 	check(app._round_projection.phase=="settled" and app._screen=="settlement" and not app._flip_reveal.visible,"settlement screen appears cleanly right after flip chicken reveal completes")
+	app._frame.get_child(0)._footer.get_child(0).pressed.emit()
+	check(is_instance_valid(app._leave_overlay) and app._screen == "settlement", "settlement leave waits for confirmation")
+	app._dismiss_leave(true)
 	if flip_tile.is_empty():
 		check(app._win_feedback.visible and app._win_feedback._title.text==("自摸" if self_draw else "胡"),"real finish event triggers the matching reference-style presentation")
 	var facts:=JSON.stringify(game.export_authority())

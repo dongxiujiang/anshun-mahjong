@@ -5,8 +5,8 @@ signal check_finished(has_update: bool, snapshot: Dictionary)
 
 const Boot := preload("res://src/app/PatchBoot.gd")
 const FALLBACK_DOWNLOAD_LIMIT := 512 * 1024 * 1024
+const OFFICIAL_UPDATE_ORIGIN := "https://mj.dongxiu.fun"
 var manifest_url_override := ""
-var base_url := "https://mj.dongxiu.fun"
 var download_directory := "user://updates/downloads"
 var allow_insecure_loopback := not OS.has_feature("template")
 var can_restart_callback: Callable
@@ -31,8 +31,7 @@ var _download_redirects := 0
 func _boot() -> Node:
 	return boot_override if is_instance_valid(boot_override) else get_node_or_null("/root/PatchBoot")
 
-func configure(directory_base_url: String, custom_manifest_url: String = "") -> void:
-	base_url = directory_base_url.trim_suffix("/") if not directory_base_url.is_empty() else "https://mj.dongxiu.fun"
+func configure(custom_manifest_url: String = "") -> void:
 	manifest_url_override = custom_manifest_url
 
 func current_version() -> String:
@@ -52,7 +51,7 @@ func can_rollback() -> bool:
 
 func resolve_manifest_url() -> String:
 	if not manifest_url_override.is_empty(): return manifest_url_override
-	return base_url.trim_suffix("/") + "/" + str(ProjectSettings.get_setting("updates/manifest_path", "/v1/updates/manifest")).trim_prefix("/")
+	return OFFICIAL_UPDATE_ORIGIN + "/" + str(ProjectSettings.get_setting("updates/manifest_path", "/v1/updates/manifest")).trim_prefix("/")
 
 static func safe_url(url: String, allow_loopback_http: bool = false) -> bool:
 	for c in url:
@@ -96,12 +95,23 @@ func select_update(manifest: Dictionary, manifest_source_url: String) -> Diction
 	var patch: Dictionary = {}
 	var boot := _boot()
 	var hotpatches = manifest.get("hotpatches", [])
+	var signed := Boot.verified_hotpatch_catalog(manifest)
+	var has_signature := manifest.has("signed_hotpatches") or manifest.has("signature")
+	var dev_loopback := not OS.has_feature("template") and allow_insecure_loopback and not has_signature and manifest_source_url.begins_with("http://") and safe_url(manifest_source_url, true)
+	if not dev_loopback:
+		if signed.is_empty() or signed.hotpatches != hotpatches:
+			hotpatches = []
+		else:
+			hotpatches = signed.hotpatches
 	if boot != null and hotpatches is Array:
 		for candidate in hotpatches:
 			if not candidate is Dictionary or not boot.compatible(candidate): continue
 			if Boot.compare_semver(str(candidate.get("version", "")), current_version()) != 1: continue
 			var normalized := _normalize(candidate, "patch", manifest_source_url)
-			if not normalized.is_empty() and (patch.is_empty() or Boot.compare_semver(str(normalized.version), str(patch.version)) == 1): patch = normalized
+			if not normalized.is_empty() and (patch.is_empty() or Boot.compare_semver(str(normalized.version), str(patch.version)) == 1):
+				if not signed.is_empty():
+					normalized.authorization = {"signed_hotpatches": manifest.signed_hotpatches, "signature": manifest.signature}
+				patch = normalized
 	var packages = manifest.get("packages", {})
 	var full = packages.get(Boot.platform_key()) if packages is Dictionary else null
 	if not full is Dictionary: full = manifest.get("latest_release", manifest.get("release", {}))

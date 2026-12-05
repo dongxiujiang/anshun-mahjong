@@ -57,7 +57,7 @@ func _ready() -> void:
 func apply_quality(value: String) -> void:
 	_quality = MotionConfig.preset_id(value)
 	_finish_slip = Finish.slip(_quality) if MotionConfig.is_soft(_quality) else null
-	if _finish_slip or not MotionConfig.is_detail(_quality):
+	if _finish_slip or not MotionConfig.is_detail(_quality) or MotionConfig.reduce_motion:
 		_particles.clear()
 	_arrange()
 
@@ -138,13 +138,14 @@ func _draw() -> void:
 	if _finish_slip:
 		var banner := _banner_rect()
 		draw_style_box(_finish_slip, banner)
-		Finish.flourish(self, _quality, _source if _source != Vector2.ZERO else banner.get_center(), 35.0, progress)
+		if not MotionConfig.reduce_motion:
+			Finish.flourish(self, _quality, _source if _source != Vector2.ZERO else banner.get_center(), 35.0, progress)
 		return
 	var fx := MotionConfig.section("fx", _quality)
 	var rings := int(fx.win_ring_count)
 	var fade := clampf((1.0 - progress) * 2.5, 0.0, 1.0)
 	# 1. 胡牌张清晰金环定位（实用聚焦，一眼锁定赢在哪张牌，无夸张光柱和放射刺）
-	if _source != Vector2.ZERO:
+	if _source != Vector2.ZERO and rings > 0:
 		var ring_r := 18.0 + progress * 24.0
 		if rings > 1:
 			draw_circle(_source, 16.0, Color(0.96, 0.78, 0.32, 0.22 * fade))

@@ -200,7 +200,8 @@ func _draw_callout(item: Dictionary, idx: int) -> void:
 		draw_set_transform(center, 0, Vector2.ONE)
 		_finish_slip.modulate_color.a = alpha
 		draw_style_box(_finish_slip, rect)
-		Finish.flourish(self, _quality, Vector2(0, rect.position.y + 6), 28, t, alpha)
+		if not MotionConfig.reduce_motion:
+			Finish.flourish(self, _quality, Vector2(0, rect.position.y + 6), 28, t, alpha)
 		var x := -0.5 * (title.get_size().x + (sub.get_size().x + 9.0 if sub else 0.0))
 		title.draw(get_canvas_item(), Vector2(x, -title.get_size().y * 0.5), Color(Finish.PEARL, alpha))
 		if sub:

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const QUALITY_LABELS := {"smooth": "流畅", "detail": "精致", "soft_smooth": "柔光·流畅", "soft_detail": "柔光·精致"}
+const FPS_CAPS := [30, 60, 90, 120]
 
 const SPRING_RESPONSE := 0.24
 const SPRING_DAMPING := 0.72
@@ -295,8 +296,34 @@ const SOFT_OVERRIDES := {
 		"fx": {"callout_particles": 0, "win_particles": 0, "flip_particles": 0, "flip_from_scale": 0.92, "shake_scale": 0.48, "decorative_light": 0.84},
 	},
 }
+const CLEAR_OVERRIDES := {
+	"action_button": {"particles_enabled": false},
+	"fx": {"ripple_enabled": false, "shake_enabled": false, "discard_marker_bob": false,
+		"callout_glow": false, "callout_particles": 0, "win_particles": 0, "win_ring_count": 1,
+		"flip_particles": 0, "decorative_msaa": Viewport.MSAA_DISABLED, "backdrop_detail": false},
+}
+const REDUCED_OVERRIDES := {
+	"action_button": {"win_pulse_enabled": false, "particles_enabled": false,
+		"enter_from_scale": 1.0, "enter_duration": 0.06},
+	"turn_clock": {"urgent_pulse_hz": 0.0},
+	"player_badge": {"turn_pulse_enabled": false, "turn_scale": 1.0},
+	"panel": {"screen_in_duration": 0.07, "screen_in_offset_y": 0.0,
+		"modal_in_duration": 0.07, "modal_out_duration": 0.06, "drawer_duration": 0.07,
+		"modal_from_scale": 1.0, "modal_to_scale": 1.0, "backdrop_in_duration": 0.07},
+	"overlay": {"toast_in": 0.06, "toast_out": 0.07, "toast_offset_y": 0.0,
+		"popup_in": 0.05, "popup_out": 0.05, "popup_offset_y": 0.0, "badge_in": 0.06,
+		"drag_ready_scale": 1.0},
+	"fx": {"ripple_enabled": false, "shake_enabled": false, "discard_marker_bob": false,
+		"callout_glow": false, "callout_particles": 0, "callout_scale_overshoot": 1.0,
+		"win_particles": 0, "win_ring_count": 0, "flip_in_duration": 0.08,
+		"flip_from_scale": 1.0, "flip_trans": Tween.TRANS_QUAD, "flip_particles": 0},
+}
 static var _soft_presets := {}
+static var _clear_presets := {}
+static var _reduced_sections := {}
 static var current_quality := "detail"
+static var clear_priority := false
+static var reduce_motion := false
 # Pools discard particles from earlier detail sessions, even if they missed a frame.
 static var particle_generation := 0
 
@@ -313,14 +340,51 @@ static func set_quality(value: String) -> String:
 	current_quality = quality
 	return quality
 
+static func set_clear_priority(enabled: bool) -> bool:
+	if clear_priority == enabled: return false
+	clear_priority = enabled
+	_reduced_sections.clear()
+	particle_generation += 1
+	return true
+
+static func set_reduce_motion(enabled: bool) -> bool:
+	if reduce_motion == enabled: return false
+	reduce_motion = enabled
+	particle_generation += 1
+	return true
+
+static func available_fps_caps(refresh_rate: float) -> Array[int]:
+	var result: Array[int] = []
+	for cap in FPS_CAPS:
+		if refresh_rate <= 0.0 or cap <= roundi(refresh_rate): result.append(cap)
+	return result
+
 static func is_detail(value: String = "") -> bool:
 	return normalize_quality(current_quality if value.is_empty() else value) == "detail"
 
 static func is_soft(value: String = "") -> bool:
-	return SOFT_OVERRIDES.has(current_quality if value.is_empty() else value)
+	return not clear_priority and SOFT_OVERRIDES.has(current_quality if value.is_empty() else value)
 
 static func section(category: String, quality_override: String = "") -> Dictionary:
 	var quality := current_quality if quality_override.is_empty() else preset_id(quality_override)
+	var section_values := _base_section(category, quality)
+	if not reduce_motion or not REDUCED_OVERRIDES.has(category):
+		return section_values
+	var key := quality + "/" + category
+	if not _reduced_sections.has(key):
+		var reduced := section_values.duplicate()
+		reduced.merge(REDUCED_OVERRIDES[category], true)
+		_reduced_sections[key] = reduced
+	return _reduced_sections[key]
+
+static func _base_section(category: String, quality: String) -> Dictionary:
+	if clear_priority:
+		var base := normalize_quality(quality)
+		if not _clear_presets.has(base):
+			var clear: Dictionary = PRESETS[base].duplicate(true)
+			for key in CLEAR_OVERRIDES: clear[key].merge(CLEAR_OVERRIDES[key], true)
+			_clear_presets[base] = clear
+		return _clear_presets[base].get(category, {})
 	if PRESETS.has(quality):
 		return PRESETS[quality].get(category, {})
 	if not _soft_presets.has(quality):

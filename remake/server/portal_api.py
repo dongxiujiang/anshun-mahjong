@@ -168,16 +168,22 @@ class ReleaseCatalog:
         items = self.list_releases()
         return items[0] if items else None
 
+    def _read_hotpatch_manifest(self, name):
+        try:
+            return json.loads((self.downloads_dir / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
     def list_hotpatches(self) -> list[dict]:
+        return self._list_hotpatches(self._read_hotpatch_manifest("hotpatches.json")) if self.downloads_dir else []
+
+    def _list_hotpatches(self, hotpatch_manifest) -> list[dict]:
         if not self.downloads_dir:
             return []
         items = []
-        for name in ("hotpatches.json", "releases.json"):
-            try:
-                raw = json.loads((self.downloads_dir / name).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            entries = raw.get("hotpatches", []) if isinstance(raw, dict) else raw if name == "hotpatches.json" else []
+        release_manifest = self._read_hotpatch_manifest("releases.json")
+        for entries in (hotpatch_manifest.get("hotpatches") if isinstance(hotpatch_manifest, dict) else hotpatch_manifest,
+                        release_manifest.get("hotpatches") if isinstance(release_manifest, dict) else None):
             if isinstance(entries, list):
                 items.extend(item for item in entries if isinstance(item, dict))
         patches = {}
@@ -235,8 +241,20 @@ class ReleaseCatalog:
         packages = {}
         for release in releases:
             packages.setdefault(release["platform"].lower(), release)
-        return {"schema": 1, "game_version": latest["version"] if latest else self.game_version,
-                "latest_release": latest, "packages": packages, "hotpatches": self.list_hotpatches()}
+        raw = self._read_hotpatch_manifest("hotpatches.json") if self.downloads_dir else None
+        manifest = {"schema": 1, "game_version": latest["version"] if latest else self.game_version,
+                    "latest_release": latest, "packages": packages, "hotpatches": self._list_hotpatches(raw)}
+        if isinstance(raw, dict) and isinstance(raw.get("signature"), str) and isinstance(raw.get("signed_hotpatches"), str):
+            entries = raw.get("hotpatches")
+            verified = {(entry["filename"], entry["sha256"], entry["size_bytes"]) for entry in manifest["hotpatches"]}
+            # Use the signed entries verbatim after checking all referenced PCKs on disk.
+            if isinstance(entries, list) and all(
+                isinstance(entry, dict) and isinstance(entry.get("filename"), str) and isinstance(entry.get("sha256"), str)
+                and type(entry.get("size_bytes")) is int and (entry["filename"], entry["sha256"], entry["size_bytes"]) in verified
+                for entry in entries
+            ):
+                manifest.update(hotpatches=entries, signature=raw["signature"], signed_hotpatches=raw["signed_hotpatches"])
+        return manifest
 
     def resolve_download(self, filename: str) -> tuple[Path | None, str | None]:
         if not self.downloads_dir or not SAFE_DOWNLOAD.fullmatch(filename):

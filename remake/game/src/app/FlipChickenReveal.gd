@@ -1,6 +1,6 @@
 extends Control
 ## 胡牌后、弹出结算卡片前的「翻鸡时刻」自动翻牌动画展示层：
-## 先播放清晰可辨的翻牌动画，展示翻出的鸡牌与关联计分鸡牌并留足全员观看时间，随后自动平滑进入结算界面（无需手动点击）。
+## 展示翻出的鸡牌与关联计分鸡牌，可手动或自动进入结算。
 
 const UI := preload("res://src/app/AppTheme.gd")
 const TileArt := preload("res://src/presentation/TileArt.gd")
@@ -13,6 +13,7 @@ const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
 
 const REVEAL_SECONDS := 1.1
+const CARE_REVEAL_SECONDS := 3.5
 
 signal finished(key: String)
 
@@ -32,6 +33,8 @@ var _flip_name_label: Label
 var _related_row := HBoxContainer.new()
 var _gold_hint_label: Label
 var _auto_hint_label: Label
+var _continue_button: Button
+var _hold_seconds := REVEAL_SECONDS
 var _progress_track := PanelContainer.new()
 var _progress_fill := ColorRect.new()
 var _tween: Tween
@@ -63,11 +66,12 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 10)
 	_card.add_child(col)
 
-	_title_label = UI.label("翻鸡时刻", 24, UI.GOLD_BRIGHT)
+	_title_label = UI.label("翻鸡时刻", 38, UI.GOLD_BRIGHT)
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_title_label)
 
-	_sub_label = UI.label("", 14, UI.MUTED)
+	_sub_label = UI.label("", 24, UI.MUTED)
+	_sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_sub_label)
 
@@ -96,7 +100,7 @@ func _ready() -> void:
 	_flip_tile_card.add_child(_flip_back_mark)
 	flip_col.add_child(_flip_tile_card)
 
-	_flip_name_label = UI.label("", 15, UI.GOLD_BRIGHT)
+	_flip_name_label = UI.label("", 24, UI.GOLD_BRIGHT)
 	_flip_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	flip_col.add_child(_flip_name_label)
 
@@ -106,7 +110,7 @@ func _ready() -> void:
 	rel_col.add_theme_constant_override("separation", 6)
 	main_row.add_child(rel_col)
 
-	var rel_title := UI.label("本局关联鸡牌", 14, Color("#b9ddd0"))
+	var rel_title := UI.label("本局关联鸡牌", 24, Color("#b9ddd0"))
 	rel_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rel_col.add_child(rel_title)
 
@@ -115,7 +119,7 @@ func _ready() -> void:
 	_related_row.add_theme_constant_override("separation", 8)
 	rel_col.add_child(_related_row)
 
-	_gold_hint_label = UI.label("", 13, Color("#ffd66b"))
+	_gold_hint_label = UI.label("", 24, Color("#ffd66b"))
 	_gold_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_gold_hint_label.hide()
 	rel_col.add_child(_gold_hint_label)
@@ -138,9 +142,14 @@ func _ready() -> void:
 	_progress_fill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_progress_track.add_child(_progress_fill)
 
-	_auto_hint_label = UI.label("即将自动进入结算…", 12, Color("#9db8ae"))
+	_auto_hint_label = UI.label("即将自动进入结算…", 24, Color("#9db8ae"))
 	_auto_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_child(_auto_hint_label)
+	_continue_button = UI.button("点击继续", finish_now)
+	_continue_button.custom_minimum_size = Vector2(152, 86)
+	_continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_continue_button.add_theme_font_size_override("font_size", 27)
+	footer.add_child(_continue_button)
 
 	_fx_overlay = Control.new()
 	_fx_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -162,7 +171,7 @@ func apply_quality(value: String) -> void:
 		_face_box.shadow_size = 6 if shadow > 0 else 0
 	if _back_box:
 		_back_box.shadow_size = 6 if shadow > 0 else 0
-	if previous != _quality or not MotionConfig.is_detail(_quality):
+	if previous != _quality or not MotionConfig.is_detail(_quality) or MotionConfig.reduce_motion:
 		_clear_particles()
 
 
@@ -217,6 +226,8 @@ func _draw_reveal_fx() -> void:
 
 
 func _burst_reveal_particles(has_gold_chicken: bool, fx: Dictionary) -> void:
+	if MotionConfig.reduce_motion:
+		return
 	if MotionConfig.is_soft(_quality):
 		_finish_phase = 0.0
 		set_process(true)
@@ -231,7 +242,7 @@ func _burst_reveal_particles(has_gold_chicken: bool, fx: Dictionary) -> void:
 		_fx_overlay.queue_redraw()
 
 
-func present(key: String, result: Dictionary, members: Array) -> bool:
+func present(key: String, result: Dictionary, members: Array, care_mode: bool = false, ui_scale: int = 0) -> bool:
 	var flip_tile := str(result.get("flip_tile", ""))
 	if flip_tile.is_empty() or not Catalog.valid_value(flip_tile):
 		return false
@@ -239,7 +250,9 @@ func present(key: String, result: Dictionary, members: Array) -> bool:
 		_tween.kill()
 	_clear_particles()
 	var fx := MotionConfig.section("fx", _quality)
-	var detailed := MotionConfig.is_detail(_quality)
+	var reduced := MotionConfig.reduce_motion
+	var detailed := MotionConfig.is_detail(_quality) and not reduced
+	_hold_seconds = CARE_REVEAL_SECONDS if care_mode else REVEAL_SECONDS
 	active_key = key
 	flip_tile_value = flip_tile
 
@@ -277,11 +290,11 @@ func present(key: String, result: Dictionary, members: Array) -> bool:
 		mini.add_theme_stylebox_override("panel", UI.card(Color("#f7efd9"), 5, 3, Color("#f2c24e") if is_gold else Color("#b8a885"), 2 if is_gold else 1))
 		_add_tile_visual(mini, val, Vector2(32, 46))
 		item_col.add_child(mini)
-		var tag := UI.label("金鸡×2" if is_gold else _tile_name(val), 12, Color("#ffd966") if is_gold else UI.INK)
+		var tag := UI.label("金鸡×2" if is_gold else _tile_name(val), 24, Color("#ffd966") if is_gold else UI.INK)
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		item_col.add_child(tag)
 		item_col.modulate.a = 0.0
-		item_col.scale = Vector2.ONE * (0.86 if detailed else 0.94)
+		item_col.scale = Vector2.ONE * (1.0 if reduced else (0.86 if detailed else 0.94))
 		_related_row.add_child(item_col)
 
 	if has_gold_chicken:
@@ -294,11 +307,12 @@ func present(key: String, result: Dictionary, members: Array) -> bool:
 	var duration := float(fx.flip_in_duration)
 	var from_scale := Vector2.ONE * float(fx.flip_from_scale)
 	var stagger := float(fx.flip_related_stagger)
-	var half_flip_in := 0.18
-	var half_flip_out := 0.22
+	var half_flip_in := 0.10 if reduced else 0.18
+	var half_flip_out := 0.12 if reduced else 0.22
 	var lift_y := 1.07 if detailed else 1.0
 
 	modulate = Color(1, 1, 1, 0)
+	UI.apply_control_scale(self, UI.scale_factor(ui_scale))
 	_card.pivot_offset = _card.get_combined_minimum_size() * 0.5
 	_card.scale = from_scale
 	_flip_tile_card.pivot_offset = _flip_tile_card.custom_minimum_size * 0.5
@@ -312,7 +326,7 @@ func present(key: String, result: Dictionary, members: Array) -> bool:
 	_tween.tween_property(_card, "scale", Vector2.ONE, duration).from(from_scale)
 	_tween.parallel().tween_property(self, "modulate:a", 1.0, duration).set_trans(Tween.TRANS_QUAD)
 	# 2. Brief anticipation beat on face-down tile back, then flip 180° horizontally to reveal face
-	_tween.tween_interval(0.10)
+	_tween.tween_interval(0.04 if reduced else 0.10)
 	_tween.tween_property(_flip_tile_card, "scale", Vector2(0.0, lift_y), half_flip_in).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_tween.tween_callback(func():
 		_set_tile_revealed(true, flip_tile)
@@ -328,7 +342,7 @@ func present(key: String, result: Dictionary, members: Array) -> bool:
 	if has_gold_chicken:
 		_tween.parallel().tween_property(_gold_hint_label, "modulate:a", 1.0, duration).set_delay(stagger * 2.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	# 4. Hold cleanly with visible auto-progress bar so all players can read, then auto-enter settlement
-	_tween.tween_method(_set_progress, 1.0, 0.0, REVEAL_SECONDS).set_trans(Tween.TRANS_LINEAR)
+	_tween.tween_method(_set_progress, 1.0, 0.0, _hold_seconds).set_trans(Tween.TRANS_LINEAR)
 	_tween.tween_property(self, "modulate:a", 0.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_tween.tween_callback(_complete)
 	return true

@@ -5,6 +5,7 @@ const Protocol = preload("res://src/domain/Protocol.gd")
 const Host = preload("res://src/runtime/GameHost.gd")
 const TABLE_COMMANDS := ["action", "hand_display", "auto_play", "center_wall", "ready", "move", "presentation_finished", "start_first"]
 const CONNECT_TIMEOUT_MS := 10000
+const REQUESTS_PER_SECOND := 40
 signal view_changed(view: Dictionary)
 signal status_changed(text: String)
 signal dice_updated(snapshot: Dictionary)
@@ -30,6 +31,7 @@ var _port := 0
 var _connection := ""
 var _peer_connections := {}
 var _last_requests := {}
+var _request_windows := {}
 var _request_id := 0
 var _finished_cue := ""
 var _connect_started := -1
@@ -375,6 +377,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		var connection_id: String = _peer_connections[peer_id]
 		_peer_connections.erase(peer_id)
 		_last_requests.erase(connection_id)
+		_request_windows.erase(connection_id)
 		_voice_limits.erase(connection_id)
 		_hand_display_limits.erase(connection_id)
 		_host.disconnect_human(connection_id)
@@ -406,9 +409,11 @@ func client_request(packet: Dictionary) -> void:
 	if not _server or _host == null:
 		return
 	var sender := _api.get_remote_sender_id()
-	if not _can_send_to(sender) or not _integer(packet.get("request_id"), 1, 2147483647):
+	if not _can_send_to(sender):
 		return
 	var connection_id: String = _peer_connections[sender]
+	if not _allow_client_request(connection_id, Time.get_ticks_msec()) or not _integer(packet.get("request_id"), 1, 2147483647):
+		return
 	if packet.request_id <= int(_last_requests.get(connection_id, 0)):
 		return
 	_last_requests[connection_id] = packet.request_id
@@ -455,6 +460,16 @@ func client_request(packet: Dictionary) -> void:
 			server_packet.rpc_id(sender, {"kind":"left"})
 		elif not accepted and packet.get("kind") not in ["hand_display", "presence", "foreground_received"]:
 			server_packet.rpc_id(sender, {"kind": "invalid_action"})
+
+func _allow_client_request(connection_id: String, now_ms: int) -> bool:
+	if not _request_windows.has(connection_id):
+		_request_windows[connection_id] = []
+	var requests: Array = _request_windows[connection_id]
+	while not requests.is_empty() and int(requests.front()) <= now_ms - 1000:
+		requests.pop_front()
+	if requests.size() >= REQUESTS_PER_SECOND: return false
+	requests.append(now_ms)
+	return true
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func server_dice_pose(state: Dictionary) -> void:
@@ -637,6 +652,7 @@ func _reset() -> void:
 	_host = null
 	_peer_connections.clear()
 	_last_requests.clear()
+	_request_windows.clear()
 	_voice_limits.clear()
 	_voice_epochs.clear()
 	_record_status.clear()

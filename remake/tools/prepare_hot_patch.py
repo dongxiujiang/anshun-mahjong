@@ -1,5 +1,6 @@
 """Build a Godot baseline and compatible PCK hot patches for remake/game."""
 import argparse
+import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -160,8 +161,20 @@ def merge_hotpatches_manifest(manifest, entry):
     by_filename = {item["filename"]: item for item in items}
     by_filename[entry["filename"]] = entry
     result = dict(manifest) if isinstance(manifest, dict) else {}
+    result.pop("signed_hotpatches", None)
+    result.pop("signature", None)
     result["hotpatches"] = sorted(by_filename.values(), key=lambda item: parse_semver(item["version"]), reverse=True)
     return result
+
+
+def sign_manifest(manifest, private_key):
+    """Sign the exact UTF-8 hot-patch catalog served by the update endpoint."""
+    payload = json.dumps({"hotpatches": manifest["hotpatches"]}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    signature = subprocess.run(
+        ["openssl", "dgst", "-sha256", "-sign", str(private_key), "-sigopt", "rsa_padding_mode:pkcs1"],
+        input=payload.encode("utf-8"), capture_output=True, check=True,
+    ).stdout
+    return dict(manifest, signed_hotpatches=payload, signature=base64.b64encode(signature).decode("ascii"))
 
 
 def write_json(path, payload):
@@ -220,6 +233,11 @@ def patch(args):
         raise ValueError("Baseline packs must be inside the baseline directory")
     for pack in packs:
         verify_pck(pack)
+    previous = None
+    if args.merge_manifest:
+        previous = json.loads(args.merge_manifest.read_text(encoding="utf-8")) if args.merge_manifest.exists() else {}
+        if isinstance(previous, dict) and "signature" in previous and not args.signing_key:
+            raise ValueError("Updating a signed manifest requires --signing-key")
     run_godot(args.godot, "--editor", "--import")
     validate_snapshot_diff(base["snapshot"], take_snapshot())
     output = args.output.resolve() / f"v{args.version}"
@@ -233,10 +251,14 @@ def patch(args):
     entry = build_hotpatch_entry(target, version=args.version, base_version=base["base_version"], base_id=base_id,
                                 engine=base["engine"], platform=base["platform"], notes=args.notes, mandatory=args.mandatory)
     manifest = merge_hotpatches_manifest({}, entry)
+    merged = merge_hotpatches_manifest(previous, entry) if previous is not None else None
+    if args.signing_key:
+        manifest = sign_manifest(manifest, args.signing_key)
+        if merged is not None:
+            merged = sign_manifest(merged, args.signing_key)
     write_json(output / "hotpatches.json", manifest)
-    if args.merge_manifest:
-        previous = json.loads(args.merge_manifest.read_text(encoding="utf-8")) if args.merge_manifest.exists() else {}
-        write_json(args.merge_manifest, merge_hotpatches_manifest(previous, entry))
+    if merged is not None:
+        write_json(args.merge_manifest, merged)
     print(f"Hot patch: {target}\nManifest: {output / 'hotpatches.json'}")
 
 
@@ -257,6 +279,7 @@ def main(argv=None):
     update.add_argument("--note", "--notes", dest="notes", action="append", default=[])
     update.add_argument("--mandatory", action="store_true")
     update.add_argument("--merge-manifest", type=Path)
+    update.add_argument("--signing-key", type=Path, help="Offline RSA PEM private key (requires OpenSSL on PATH)")
     update.set_defaults(run=patch)
     args = parser.parse_args(argv)
     if hasattr(args, "notes"):

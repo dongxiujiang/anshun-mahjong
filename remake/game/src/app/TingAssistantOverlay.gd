@@ -10,8 +10,10 @@ const Shanten := preload("res://src/anshun/scoring/Shanten.gd")
 const Tiles := preload("res://src/anshun/scoring/Tiles.gd")
 const Catalog := preload("res://src/domain/TileCatalog.gd")
 const TileArt := preload("res://src/presentation/TileArt.gd")
+const CHINESE_RANKS := "一二三四五六七八九"
 
 var _popup := PanelContainer.new()
+var _popup_name: Label
 var _popup_label: Label
 var _popup_tenpai_row := HBoxContainer.new()
 var _popup_tenpai_sig := ""
@@ -49,6 +51,11 @@ func _ready() -> void:
 	popup_box.mouse_filter = MOUSE_FILTER_IGNORE
 	popup_box.add_theme_constant_override("separation", 4)
 	_popup.add_child(popup_box)
+	_popup_name = UI.label("", 27, Color("#fff1cf"))
+	_popup_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_popup_name.add_theme_color_override("font_outline_color", Color("#0d2820"))
+	_popup_name.add_theme_constant_override("outline_size", 3)
+	popup_box.add_child(_popup_name)
 	popup_box.add_child(_popup_label)
 	_popup_tenpai_row.mouse_filter = MOUSE_FILTER_IGNORE
 	_popup_tenpai_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -275,7 +282,7 @@ static func analyze_discards(round_view: Dictionary, viewer: int, selected_value
 
 
 func sync_state(round_view: Dictionary, viewer: int, selected_id: int, enabled: bool, badge_anchor: Rect2 = Rect2(), lifted_point: Vector2 = Vector2(-1.0, -1.0)) -> void:
-	if not enabled or round_view.is_empty() or str(round_view.get("phase", "")) not in ["turn", "response", "ready_draw"]:
+	if round_view.is_empty() or str(round_view.get("phase", "")) not in ["turn", "response", "ready_draw"]:
 		clear_all()
 		return
 	var players: Array = round_view.get("players", [])
@@ -287,6 +294,19 @@ func sync_state(round_view: Dictionary, viewer: int, selected_id: int, enabled: 
 		_lifted_anchor = lifted_point
 	var own: Dictionary = players[viewer]
 	var hand: Array = own.get("hand", [])
+	var selected_val := ""
+	if selected_id >= 0:
+		for face in hand:
+			if int(face.get("id", -1)) == selected_id:
+				selected_val = str(face.get("value", ""))
+				break
+	if not enabled:
+		if not _cache_key.is_empty(): clear_all()
+		_popup_label.hide()
+		_popup_tenpai_row.hide()
+		_show_selected_name(selected_val)
+		_reposition()
+		return
 	var key := "%s|%d|%d|%d|%d" % [str(round_view.get("prompt_id", -1)), viewer, hand.size(), own.get("melds", []).size(), int(own.get("discard_count", 0))]
 	if key != _cache_key:
 		_cache_key = key
@@ -323,17 +343,10 @@ func sync_state(round_view: Dictionary, viewer: int, selected_id: int, enabled: 
 		_set_pill(_badge, false, _overlay_spec.badge_in)
 
 	# 2. 已出计数保持独立文案，打后听预览按选牌与分析结果缓存。
-	var selected_val := ""
-	if selected_id >= 0:
-		for face in hand:
-			if int(face.get("id", -1)) == selected_id:
-				selected_val = str(face.get("value", ""))
-				break
-	if selected_val.is_empty():
-		_set_pill(_popup, false, _overlay_spec.popup_in, Vector2.DOWN * float(_overlay_spec.popup_offset_y))
-	else:
+	if not selected_val.is_empty():
 		var count := int(_cache_played.get(selected_val, 0))
-		_popup_label.text = "%s · 已出 %d 张" % [_tile_name(selected_val), count]
+		_popup_label.text = "已出 %d 张" % count
+		_popup_label.show()
 		# Only the lifted tile's preview is visible; cache empty results as well.
 		if not _cache_discard_analysis.has(selected_val):
 			_cache_discard_analysis[selected_val] = analyze_discards(round_view, viewer, selected_val).get(selected_val, {})
@@ -346,8 +359,16 @@ func sync_state(round_view: Dictionary, viewer: int, selected_id: int, enabled: 
 			_popup_tenpai_row.show()
 		else:
 			_popup_tenpai_row.hide()
-		_set_pill(_popup, true, _overlay_spec.popup_in, Vector2.DOWN * float(_overlay_spec.popup_offset_y))
+	_show_selected_name(selected_val)
 	_reposition()
+
+func _show_selected_name(value: String) -> void:
+	_popup.visible = Catalog.valid_value(value)
+	if _popup.visible:
+		_popup_name.text = CHINESE_RANKS[int(value.right(1)) - 1] + _tile_name(value).right(1)
+
+func hide_selected_tile() -> void:
+	_popup.hide()
 
 
 func _clear_box(box: Control) -> void:
