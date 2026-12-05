@@ -96,8 +96,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/android-apk
-          # The exported bytes are signed only after APK metadata and the public key are checked.
-          sed -i 's/^package\/signed=true\r\?$/package\/signed=false/' remake/game/export_presets.cfg
+          # Godot checks configured keystore paths even for unsigned release exports.
+          sed -i -e 's|^package/signed=true\r\?$|package/signed=false|' \
+            -e '/^keystore\/release[=_]/d' remake/game/export_presets.cfg
           godot --headless --path remake/game --editor --import
           godot --headless --path remake/game --export-release "Android Release (arm64-v8a)" \
             "$RUNNER_TEMP/godot-release.apk"
