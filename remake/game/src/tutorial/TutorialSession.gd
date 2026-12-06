@@ -374,12 +374,18 @@ func _build_client_view() -> Dictionary:
 	if _round.phase == "settled":
 		var facts := _round.settlement_facts()
 		var ledger := Scoring.settle(facts)
+		var final_seats := seats.duplicate(true)
+		for seat in final_seats.size():
+			final_seats[seat].score += int(ledger.deltas[seat])
 		out["settlement"] = {
 			"round_number": 1,
 			"viewer_seat": 0,
 			"ledger": ledger,
 			"round_meta": facts.get("round_meta", {}),
-			"seats": seats,
+			"players": facts.players,
+			"last_discard": facts.last_discard,
+			"seats": final_seats,
+			"scores": final_seats.map(func(member): return member.score),
 		}
 	return out
 
@@ -387,9 +393,7 @@ func _build_client_view() -> Dictionary:
 func _build_cleared_summary(settlement: Dictionary) -> Dictionary:
 	var ledger: Dictionary = settlement.get("ledger", {})
 	var deltas: Array = ledger.get("deltas", [0, 0, 0, 0])
-	var items_all: Array = ledger.get("items", [[], [], [], []])
 	var winners: Array = ledger.get("winners", [])
-	var own_items: Array = items_all[0] if items_all.size() > 0 else []
 	var pattern_key := ""
 	var facts := _round.settlement_facts()
 	if not facts.is_empty():
@@ -435,12 +439,6 @@ func _build_cleared_summary(settlement: Dictionary) -> Dictionary:
 				if int(cc.get("tiao1", {}).get("owner", -1)) != 0:
 					passed = false
 
-	var formatted_items: Array[String] = []
-	for item in own_items:
-		var amt := int(round(float(item.get("amount", 0.0))))
-		var sign_str := "+" if amt >= 0 else ""
-		formatted_items.append("%s：%s%d" % [str(item.get("label", "")), sign_str, amt])
-
 	return {
 		"stage_id": str(stage.get("id", "")),
 		"title": str(stage.get("title", "")),
@@ -448,6 +446,5 @@ func _build_cleared_summary(settlement: Dictionary) -> Dictionary:
 		"net_delta": int(round(float(deltas[0]))),
 		"pattern_key": pattern_key,
 		"flip_tile": str(_round.round_meta.get("flip_tile", "")),
-		"items": formatted_items,
 		"actions_taken": _actions_taken.duplicate(),
 	}

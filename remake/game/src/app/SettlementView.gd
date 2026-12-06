@@ -37,7 +37,7 @@ var _headings:=[]
 var _fade_in: Tween
 
 
-func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable, next_round: Callable, record: Control = null, table_overlay:bool=false, peek_toggle: Callable = Callable(), change_seat: Callable = Callable(), review_callback: Callable = Callable()) -> void:
+func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable, next_round: Callable, record: Control = null, table_overlay:bool=false, peek_toggle: Callable = Callable(), change_seat: Callable = Callable(), review_callback: Callable = Callable(), tutorial: Dictionary = {}) -> void:
 	_stop_fade()
 	if _table_overlay and not table_overlay:
 		remove_theme_stylebox_override("panel")
@@ -69,7 +69,8 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 		reason.add_child(pair)
 	elif int(ledger.multiplier) == 2:
 		reason.add_child(UI.label("上局流局", 18, Color("#e6cf8d")))
-	var winner_title := UI.label(outcome_text(settlement, viewer), 28, Color("#f3d98e"))
+	var outcome := str(tutorial.get("title", "")) if not tutorial.is_empty() else outcome_text(settlement, viewer)
+	var winner_title := UI.label(outcome, 24 if not tutorial.is_empty() else 28, Color("#f3d98e"))
 	winner_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	winner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	winner_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -122,21 +123,32 @@ func show_result(settlement: Dictionary, mode: String, return_to_seats: Callable
 	_footer = HBoxContainer.new()
 	_footer.add_theme_constant_override("separation", 10)
 	_body.add_child(_footer)
-	var leave := _footer_button("离开", return_to_seats)
-	leave.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_BEGIN
-	_footer.add_child(leave)
 	peek_button = null
-	if table_overlay and peek_toggle.is_valid():
+	if not tutorial.is_empty():
 		peek_button = _footer_button("查看牌面", peek_toggle)
+		peek_button.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_BEGIN
 		_footer.add_child(peek_button)
-	if mode != "solo" and change_seat.is_valid():
-		_footer.add_child(_footer_button("换座", change_seat))
-	if review_callback.is_valid():
-		_footer.add_child(_footer_button("大师复盘", review_callback))
-	next_button = _footer_button("准备下一局", next_round, true)
-	if mode != "solo":
-		next_button.tooltip_text = "所有在线玩家准备后立即开始下一局"
-	_footer.add_child(next_button)
+		_footer.add_child(_footer_button("重玩本关", tutorial.replay))
+		_footer.add_child(_footer_button("返回关卡列表", return_to_seats))
+		next_button = null
+		if next_round.is_valid():
+			next_button = _footer_button("下一关", next_round, true)
+			_footer.add_child(next_button)
+	else:
+		var leave := _footer_button("离开", return_to_seats)
+		leave.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_BEGIN
+		_footer.add_child(leave)
+		if table_overlay and peek_toggle.is_valid():
+			peek_button = _footer_button("查看牌面", peek_toggle)
+			_footer.add_child(peek_button)
+		if mode != "solo" and change_seat.is_valid():
+			_footer.add_child(_footer_button("换座", change_seat))
+		if review_callback.is_valid():
+			_footer.add_child(_footer_button("大师复盘", review_callback))
+		next_button = _footer_button("准备下一局", next_round, true)
+		if mode != "solo":
+			next_button.tooltip_text = "所有在线玩家准备后立即开始下一局"
+		_footer.add_child(next_button)
 	if is_inside_tree():
 		var panel := MotionConfig.section("panel")
 		var duration: float = panel.screen_in_duration

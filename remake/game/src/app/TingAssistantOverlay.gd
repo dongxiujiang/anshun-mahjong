@@ -22,6 +22,7 @@ var _badge_box := HBoxContainer.new()
 var _toast := PanelContainer.new()
 var _toast_label: Label
 var _toast_tween: Tween
+var _toast_guide: Control
 var _drag_hint := PanelContainer.new()
 var _drag_hint_label: Label
 var _drag_ready := false
@@ -133,6 +134,12 @@ func clear_all() -> void:
 		UI.MotionFX.stop(pill)
 		pill.set_meta("presented", false)
 		pill.hide()
+
+
+func place_toasts_below(guide: Control) -> void:
+	_toast_guide = guide
+	guide.item_rect_changed.connect(_reposition)
+	guide.visibility_changed.connect(_reposition)
 
 
 func show_toast(message: String, seconds: float = 1.9) -> void:
@@ -479,7 +486,10 @@ func _reposition() -> void:
 		_popup.position = Vector2(px, py)
 	if _toast.visible:
 		_toast.size = _toast.get_combined_minimum_size()
-		_toast.position = Vector2((size.x - _toast.size.x) * 0.5, clampf(size.y * 0.155, 88.0, 128.0))
+		var toast_y := clampf(size.y * 0.155, 88.0, 128.0)
+		if is_instance_valid(_toast_guide) and _toast_guide.is_visible_in_tree():
+			toast_y = _toast_guide.get_global_rect().end.y - global_position.y + 9.0
+		_toast.position = Vector2((size.x - _toast.size.x) * 0.5, toast_y)
 	if _drag_hint.visible:
 		_drag_hint.size = _drag_hint.get_combined_minimum_size()
 		_drag_hint.position = Vector2((size.x - _drag_hint.size.x) * 0.5, clampf(size.y * 0.765 - _drag_hint.size.y * 0.5, 96.0, size.y - 140.0))

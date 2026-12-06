@@ -57,6 +57,7 @@ static func open_join_dialog(app) -> void:
 		app._join_dialog.valid_number = app._valid_room_number
 		app._join_dialog.submitted.connect(app._find_online)
 		app._safe.add_child(app._join_dialog)
+		app._fit_modal_shades()
 	app._join_dialog.open(app._room_number.text.strip_edges())
 
 

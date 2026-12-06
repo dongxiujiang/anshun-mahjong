@@ -208,9 +208,11 @@ class Drawer extends Control:
 
 class JoinDialog extends Control:
 	signal submitted(number: String)
+	const INVALID_NUMBER_HINT := "请输入 4–8 位数字房间号"
 	var panel := PanelContainer.new()
 	var shade := ColorRect.new()
 	var number := LineEdit.new()
+	var _number_hint: Label
 	var opened := false
 	var previous_focus: Control
 	var background: Control
@@ -248,11 +250,21 @@ class JoinDialog extends Control:
 		number.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 		number.max_length = 8
 		number.custom_minimum_size = Vector2(220, 54)
-		row.add_child(number)
+		var number_field := VBoxContainer.new()
+		number_field.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(number_field)
+		number_field.add_child(number)
+		_number_hint = UI.label(INVALID_NUMBER_HINT, 14, Color("#ffb2a4"))
+		_number_hint.hide()
+		number_field.add_child(_number_hint)
 		var cancel := UI.button("取消", close)
 		var join := UI.button("立即加入", func(): submit(number.text), true)
+		cancel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		join.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		join.disabled = true
-		number.text_changed.connect(func(value): join.disabled = not valid_number.call(value))
+		number.text_changed.connect(func(value: String):
+			join.disabled = not valid_number.call(value)
+			_number_hint.visible = not value.is_empty() and join.disabled)
 		row.add_child(cancel)
 		row.add_child(join)
 		number.text_submitted.connect(submit)
@@ -272,7 +284,7 @@ class JoinDialog extends Control:
 		UI.MotionFX.animate_modal_in(panel, shade)
 		if not prefill.is_empty():
 			number.text = prefill
-			number.text_changed.emit(prefill)
+		number.text_changed.emit(number.text)
 		number.select_all()
 		number.grab_focus()
 
@@ -281,7 +293,7 @@ class JoinDialog extends Control:
 			return
 		if not valid_number.call(value):
 			number.select_all()
-			number.placeholder_text = "请输入 4–8 位数字"
+			_number_hint.show()
 			number.grab_focus()
 			return
 		close()
@@ -632,6 +644,7 @@ static func build_hud(app) -> void:
 	app._hud.add_child(app._sort_button)
 	app._sort_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	app._sort_button.offset_left = -96; app._sort_button.offset_right = -8; app._sort_button.offset_top = -94; app._sort_button.offset_bottom = -56
+	app._sort_button.resized.connect(app._queue_hud_layout)
 
 	app._restore_button = UI.button("恢复排序", app._restore_hand_order)
 	app._restore_button.custom_minimum_size = Vector2(88, 38)
@@ -639,6 +652,8 @@ static func build_hud(app) -> void:
 	app._hud.add_child(app._restore_button)
 	app._restore_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	app._restore_button.offset_left = -96; app._restore_button.offset_right = -8; app._restore_button.offset_top = -48; app._restore_button.offset_bottom = -10
+	app._restore_button.resized.connect(app._queue_hud_layout)
+	app._restore_button.visibility_changed.connect(app._queue_hud_layout)
 	app._restore_button.hide()
 
 	# 倒计时钟彻底脱离动态文本容器，独立锚定固定位置，绝不随提示文字显隐跳动

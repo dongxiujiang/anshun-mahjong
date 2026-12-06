@@ -62,7 +62,7 @@ const ACTION_NAMES := {
 	"discard": "出牌", "ready": "报听", "concealed_kong": "暗杠", "add_kong": "加杠",
 	"self_win": "自摸", "win": "胡", "pong": "碰", "kong": "杠", "pass": "过",
 }
-const ACTION_ORDER := ["win", "self_win", "kong", "concealed_kong", "add_kong", "pong", "ready", "pass"]
+const ACTION_ORDER := ["win", "kong", "concealed_kong", "add_kong", "pong", "self_win", "ready", "pass"]
 const ACTION_HAPTICS_MS := {
 	"discard": 20, "ready": 20, "pong": 40, "kong": 40,
 	"concealed_kong": 40, "add_kong": 40, "win": 80, "self_win": 80,
@@ -318,6 +318,7 @@ func _ready() -> void:
 	_ting_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_tutorial_overlay = TutorialPlayOverlay.new()
 	_safe.add_child(_tutorial_overlay)
+	_ting_overlay.place_toasts_below(_tutorial_overlay.guide_bar())
 	_tutorial_overlay.replay_requested.connect(_replay_tutorial_stage)
 	_tutorial_overlay.next_stage_requested.connect(_start_tutorial_stage)
 	_tutorial_overlay.exit_to_map_requested.connect(_exit_tutorial_to_map)
@@ -339,6 +340,7 @@ func _ready() -> void:
 	_apply_ui_scale(int(_settings.profile().ui_scale))
 	resized.connect(_fit_safe_area)
 	_safe.resized.connect(_fit_profile_setup)
+	_safe.item_rect_changed.connect(_fit_modal_shades)
 	_fit_safe_area()
 	if _startup_loading:
 		move_child(_startup_page, get_child_count() - 1)
@@ -624,6 +626,17 @@ func _fit_safe_area(refit_table: bool = true) -> void:
 	_queue_hud_layout()
 
 
+func _fit_modal_shades() -> void:
+	var bounds := _safe.get_rect()
+	var join_shade: ColorRect = _join_dialog.shade if is_instance_valid(_join_dialog) else null
+	for shade in [_settings_shade, join_shade, _tutorial_overlay.clear_shade]:
+		if not is_instance_valid(shade): continue
+		shade.offset_left = -bounds.position.x
+		shade.offset_top = -bounds.position.y
+		shade.offset_right = size.x - bounds.end.x
+		shade.offset_bottom = size.y - bounds.end.y
+
+
 func _show(screen: String) -> void:
 	if _screen == "settings" and screen != "settings":
 		var saved := _settings.profile()
@@ -828,6 +841,7 @@ func _show(screen: String) -> void:
 			_safe.add_child(_settings_shade)
 			_safe.move_child(_settings_shade, _frame.get_index())
 			_settings_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_fit_modal_shades()
 			UI.MotionFX.animate_modal_in(_page_panel, _settings_shade)
 			UI.MotionFX.animate_screen_in(_page_content)
 		else:
@@ -953,7 +967,9 @@ func _retire_settings_panel() -> void:
 			if is_instance_valid(leaving):
 				leaving.hide()
 				leaving.process_mode = Node.PROCESS_MODE_DISABLED
-			if is_instance_valid(shade): shade.queue_free()
+			if is_instance_valid(shade):
+				if _settings_shade == shade: _settings_shade = null
+				shade.queue_free()
 			if _settings_exit == leaving: _settings_exit = null
 		)
 		return
@@ -963,6 +979,7 @@ func _retire_settings_panel() -> void:
 	_settings_exit.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	_settings_exit.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	_settings_shade.reparent(_settings_exit)
+	_fit_modal_shades()
 	_page_panel.reparent(_settings_exit)
 	UI.MotionFX.animate_modal_out(_page_panel, _settings_shade, _settings_exit.queue_free)
 	_settings_shade = null
@@ -1387,6 +1404,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _go_back() -> void:
+	if _screen == "settings" and _room_settings_panel.dismiss_option_popup():
+		return
 	if is_instance_valid(_join_dialog) and _join_dialog.opened:
 		_join_dialog.close()
 		return
@@ -1400,6 +1419,8 @@ func _go_back() -> void:
 		return
 	if is_instance_valid(_flip_reveal) and _flip_reveal.visible:
 		_flip_reveal.finish_now()
+		return
+	if _screen == "play" and _mode == "tutorial" and _tutorial_overlay.return_from_peek():
 		return
 	match _screen:
 		"play": _request_leave()
@@ -2148,43 +2169,50 @@ func _refresh_actions() -> void:
 func _fit_action_buttons(queue_layout: bool = true) -> void:
 	if not is_instance_valid(_buttons) or not _page_key.is_empty(): return
 	var buttons := _buttons.get_children()
-	var count := buttons.size()
-	if count == 0: return
-	var fixed_slots: bool = (_round_projection.get("phase") == "response" or buttons.any(func(button): return button.action == "self_win")) \
-		and buttons.all(func(button): return HudLayout.RESPONSE_SLOTS.has(button.action))
-	var extent := Vector2.ZERO
-	var factor := UI.scale_factor(_ui_scale_level)
-	if fixed_slots:
-		extent = HudLayout.RESPONSE_SIZE * factor
-		for button in buttons:
-			var slot: Rect2 = HudLayout.RESPONSE_SLOTS[button.action]
-			button.custom_minimum_size = slot.size * factor
-			button.size = button.custom_minimum_size
-			button.position = slot.position * factor
-		_response_preview.size = Vector2(54, 72) * factor
-		_response_preview.position = Vector2(-64, 13) * factor
-	else:
+	if buttons.is_empty(): return
+	var response: bool = (_round_projection.get("phase") == "response" or buttons.any(func(button): return button.action == "self_win")) \
+		and buttons.all(func(button): return HudLayout.RESPONSE_BUTTON_SIZES.has(button.action))
+	var scale_factor := UI.scale_factor(_ui_scale_level)
+	var sep := 10 if buttons.size() <= 4 else 8
+	var diameter := HudLayout.OWN_ACTION_SIZE
+	if not response:
 		var area := capture_hud_item("actions")
 		var width: float = float(area.width) * _safe.size.x
 		var height: float = float(area.height) * _safe.size.y
-		var slots := maxi(4, count)
-		var sep := 10 if count <= 4 else 8
-		var wanted: float = float(area.get("button_scale", 1)) * 90 * _safe.size.y / 692.0 if area.has("button_scale") else 90
-		var diameter := clampf(minf(wanted, minf(height, (width - (slots - 1) * sep) / slots)), 52.0, 120.0)
-		extent.y = maxf(diameter, 70.0) if buttons.any(func(button): return button.action in ["win", "self_win"]) else diameter
-		for button in buttons:
-			var side: float = extent.y if button.action in ["win", "self_win"] else diameter
-			button.custom_minimum_size = Vector2.ONE * side
-			button.size = button.custom_minimum_size
-			button.position = Vector2(extent.x, (extent.y - side) * 0.5)
-			extent.x += side + sep
-		extent.x -= sep
+		var slots := maxi(4, buttons.size())
+		var wanted: float = float(area.button_scale) * HudLayout.OWN_ACTION_SIZE * _safe.size.y / 692.0
+		diameter = clampf(minf(wanted, minf(height, (width - (slots - 1) * sep) / slots)), 52.0, 120.0)
 		_buttons.add_theme_constant_override("separation", sep)
+	var extent := Vector2.ZERO
+	var button_height := 0.0
+	var right: TableActionButton
+	for index in range(buttons.size() - 1, -1, -1):
+		var button: TableActionButton = buttons[index]
+		var side: float = HudLayout.RESPONSE_BUTTON_SIZES[button.action] * scale_factor if response else diameter
+		if button.action in ["concealed_kong", "add_kong"]:
+			side = HudLayout.OWN_ACTION_SIZE
+		button.custom_minimum_size = Vector2.ONE * side
+		button.size = button.custom_minimum_size
+		if right != null:
+			# Keep the response pass hit area distinct when it borders another action.
+			extent.x += (28.0 if right.action == "pass" else 12.0) * scale_factor if response else sep
+		extent.x += button.size.x
+		button.position.x = -extent.x
+		button_height = maxf(button_height, button.size.y)
+		var above := -button.face_card_rect().position.y + 3.0 if button.icon else 0.0
+		extent.y = maxf(extent.y, button.size.y + above)
+		right = button
+	for button: Control in buttons:
+		button.position = Vector2(button.position.x + extent.x, extent.y - button.size.y)
+	_response_preview.size = Vector2(54, 72) * scale_factor
+	_response_preview.position = Vector2(-_response_preview.size.x - HudLayout.ACTION_PREVIEW_GAP,
+		extent.y - (button_height + _response_preview.size.y) * 0.5)
 	_buttons.offset_right = -8
 	_buttons.offset_left = -8 - extent.x
 	_buttons.offset_bottom = -_safe.size.y * 0.14
 	_buttons.offset_top = _buttons.offset_bottom - extent.y
-	if queue_layout:_queue_hud_layout()
+	if queue_layout: _queue_hud_layout()
+
 
 func _hud_items() -> Dictionary:
 	if not _page_key.is_empty():return _editable_items()
@@ -2280,6 +2308,8 @@ func _apply_hud_layout() -> void:
 	if _screen == "play":
 		_clear_action_strip()
 		_clear_teaching_advice()
+		if _mode == "tutorial":
+			_tutorial_overlay.fit_guide(_identities[2].get_global_rect().position.x)
 		_refresh_smart_assist()
 	if is_instance_valid(_telemetry_bar) and _telemetry_bar.visible:
 		_telemetry_bar.refresh_now()
@@ -2311,108 +2341,100 @@ func _clear_teaching_advice() -> void:
 
 
 func _clear_action_strip() -> void:
-	if not _buttons.is_visible_in_tree(): return
-	var strip := _buttons.get_global_rect()
-	if _response_preview.visible: strip = strip.merge(_response_preview.get_global_rect())
-	var safe := _safe.get_global_rect()
-	var hand_top := safe.end.y
-	var obstacles: Array[Rect2] = []
+	if not _buttons.is_visible_in_tree() or _buttons.get_child_count() == 0: return
+	var anchors := _action_hand_anchors()
+	if anchors.is_empty(): return
+	var strip := _action_strip_bounds()
+	var shift: Vector2 = Vector2(anchors.right, anchors.bottom) - strip.end
+	shift.y += _action_public_clearance(Rect2(strip.position + shift, strip.size))
+	_buttons.offset_transform_position += shift / _hud.get_global_transform().get_scale()
+
+
+func _action_hand_anchors() -> Dictionary:
+	var viewer: int = _table.viewer
+	var right_seat := Seats.next(viewer)
+	var hand_top := INF
+	var rack_right := -INF
+	var thirteenth_right := -INF
+	var right_hand_left := INF
 	for key in _table.tiles:
 		var tile: MeshInstance3D = _table.tiles[key]
-		var pose: Transform3D = _table.global_transform * _table._destinations.get(key, tile.transform)
-		var box := tile.get_aabb()
-		var bounds := Rect2(_table_screen_point(pose * box.position), Vector2.ZERO)
-		for corner in range(1, 8):
-			bounds = bounds.expand(_table_screen_point(pose * box.get_endpoint(corner)))
-		if tile.get_meta("seat", -1) == _table.viewer and tile.get_meta("zone", "") == "hand":
+		if tile.get_meta("zone", "") != "hand": continue
+		var seat: int = tile.get_meta("seat", -1)
+		if seat != viewer and seat != right_seat: continue
+		var pose: Transform3D = _table._destinations.get(key, tile.transform)
+		var bounds := _project_action_tile(tile, pose)
+		if seat == viewer:
 			hand_top = minf(hand_top, bounds.position.y)
+			rack_right = maxf(rack_right, bounds.end.x)
+			if tile.get_meta("hand_index", -1) == 12:
+				thirteenth_right = bounds.end.x
 		else:
-			obstacles.append(bounds.grow(3.0))
-	# Keep a designer's clear placement. Resolve collisions against the landing poses,
-	# including the near wall when its last stacks sit immediately above the hand.
-	if strip.end.y <= hand_top - 3.0 and not obstacles.any(func(r): return strip.intersects(r)):
-		return
-	var bottom := hand_top - 4.0
-	var best := Rect2()
-	var best_factor := 0.0
-	for left: float in [strip.position.x, safe.get_center().x - strip.size.x * 0.5, safe.end.x - (strip.end.x - safe.position.x)]:
-		var top := safe.position.y + safe.size.y * 0.64
-		var lane_bottom := bottom
-		for r in obstacles:
-			if r.end.x <= left or r.position.x >= left + strip.size.x: continue
-			if r.end.y <= bottom:
-				top = maxf(top, r.end.y)
-			elif r.position.y < bottom:
-				lane_bottom = minf(lane_bottom, r.position.y)
-		var factor := minf(1.0, (lane_bottom - top) / strip.size.y)
-		if factor > best_factor:
-			best_factor = factor
-			best = Rect2(Vector2(left, lane_bottom - strip.size.y * factor), strip.size * factor)
-			if factor == 1.0: break
-	var best_found := false
-	var min_top: float = safe.position.y + safe.size.y * 0.28
-	var right_limit: float = safe.end.x - strip.size.x - 12.0
-	var candidates: Array[float] = [
-		clampf(strip.position.x, safe.position.x + 12.0, right_limit),
-		right_limit,
-		clampf(safe.get_center().x - strip.size.x * 0.5, safe.position.x + 12.0, right_limit),
-		safe.position.x + 12.0,
-	]
-	for left: float in candidates:
-		var cand_y: float = bottom - strip.size.y
-		for _step in 8:
-			var cand_rect := Rect2(Vector2(left, cand_y), strip.size)
-			var hit_top := cand_y
-			var collided := false
-			for r in obstacles:
-				if cand_rect.intersects(r):
-					collided = true
-					hit_top = minf(hit_top, r.position.y - strip.size.y - 4.0)
-			if not collided:
-				best = cand_rect
-				best_found = true
-				break
-			if hit_top < min_top:
-				break
-			cand_y = hit_top
-		if best_found:
-			break
-	if not best_found:
-		if best_factor <= 0.0:
-			var left_edge := safe.position.x + 12.0
-			for step in range(9, 0, -1):
-				var factor := step * 0.1
-				var extent := strip.size * factor
-				var right_edge := safe.end.x - extent.x - 12.0
-				var scaled_candidates: Array[float] = [
-					clampf(strip.end.x - extent.x, left_edge, right_edge), right_edge,
-					clampf(safe.get_center().x - extent.x * 0.5, left_edge, right_edge), left_edge,
-				]
-				for obstacle in obstacles:
-					if obstacle.end.x > left_edge and obstacle.end.x < right_edge:
-						scaled_candidates.append(obstacle.end.x)
-				for left in scaled_candidates:
-					var y := bottom - extent.y
-					while y >= min_top:
-						var candidate := Rect2(Vector2(left, y), extent)
-						var next_y := y
-						for obstacle in obstacles:
-							if candidate.intersects(obstacle):
-								next_y = minf(next_y, obstacle.position.y - extent.y - 4.0)
-						if next_y == y:
-							best = candidate
-							best_factor = factor
-							break
-						y = next_y
-					if best_factor > 0.0: break
-				if best_factor > 0.0: break
-		if best_factor > 0.0:
-			_buttons.offset_transform_scale *= best_factor
-		else:
-			best = Rect2(Vector2(candidates[0], maxf(min_top, bottom - strip.size.y)), strip.size)
-	var actual := _buttons.get_global_rect()
-	if _response_preview.visible: actual = actual.merge(_response_preview.get_global_rect())
-	_buttons.offset_transform_position += (best.position - actual.position) / _hud.get_global_transform().get_scale()
+			right_hand_left = minf(right_hand_left, bounds.position.x)
+	if hand_top == INF: return {}
+	var gap := HudLayout.ACTION_TILE_GAP
+	var facing := TableView.Layout.facing(viewer)
+	var edge: float = _table.table_edge()
+	var felt_limit := minf(_table_screen_point(facing * Vector3(edge, 0, -edge)).x,
+		_table_screen_point(facing * Vector3(edge, 0, edge)).x) - 4.0
+	var own_edge := thirteenth_right if thirteenth_right != -INF else rack_right
+	var right := own_edge
+	if right_hand_left != INF:
+		right = right_hand_left - gap
+		# Preserve the standing-hand clearance when the two projections don't line up.
+		if thirteenth_right != -INF:
+			right = clampf(thirteenth_right, right_hand_left - 14.0, right_hand_left - 10.0)
+	return {"right": minf(right, felt_limit), "bottom": hand_top - gap,
+		"right_hand_left": right_hand_left, "thirteenth_right": thirteenth_right, "hand_top": hand_top}
+
+
+func _project_action_tile(tile: MeshInstance3D, local_pose: Transform3D) -> Rect2:
+	var pose: Transform3D = _table.global_transform * local_pose
+	var box := tile.get_aabb()
+	var bounds := Rect2(_table_screen_point(pose * box.position), Vector2.ZERO)
+	for corner in range(1, 8):
+		bounds = bounds.expand(_table_screen_point(pose * box.get_endpoint(corner)))
+	return bounds
+
+
+func _action_public_clearance(strip: Rect2) -> float:
+	var compact := size.is_equal_approx(Vector2(1280.0, 720.0))
+	var obstacles: Array[Rect2] = []
+	for tile: MeshInstance3D in _table.tiles.values():
+		if tile.get_meta("seat", -1) != _table.viewer: continue
+		var zone: String = tile.get_meta("zone", "")
+		if zone == "chicken" or (compact and zone in ["meld", "discard"]):
+			obstacles.append(_project_action_tile(tile, tile.transform))
+	# Wide screens keep the fixed bottom unless the strip really covers an exposed chicken.
+	if not compact and not obstacles.any(func(rect): return strip.intersects(rect)):
+		return 0.0
+	var top := strip.position.y
+	var moved := true
+	while moved:
+		var next_top := strip.position.y
+		for bounds in obstacles:
+			var obstacle := bounds.grow(1.0)
+			if strip.intersects(obstacle):
+				next_top = minf(next_top, obstacle.position.y - strip.size.y - 0.01)
+		moved = next_top < strip.position.y
+		strip.position.y = next_top
+	return strip.position.y - top
+
+
+func _action_strip_bounds() -> Rect2:
+	var bounds := _buttons.get_global_rect()
+	for piece: Control in _buttons.get_children() + [_response_preview]:
+		if piece.is_visible_in_tree():
+			bounds = bounds.merge(_action_piece_bounds(piece))
+	return bounds
+
+
+func _action_piece_bounds(piece: Control) -> Rect2:
+	var bounds := piece.get_global_rect()
+	if piece is TableActionButton and piece.icon:
+		bounds = bounds.merge(piece.get_global_transform() * piece.face_card_rect().grow(3.0))
+	return bounds
+
 
 func _update_restore_button() -> void:
 	if not is_instance_valid(_restore_button): return
@@ -3108,5 +3130,5 @@ func _on_tutorial_cleared(summary: Dictionary) -> void:
 	if bool(summary.get("passed", false)) and _tutorial_progress != null:
 		_tutorial_progress.mark_completed(str(summary.get("stage_id", "")))
 	if is_instance_valid(_tutorial_overlay):
-		_tutorial_overlay.show_cleared(summary)
+		_tutorial_overlay.show_cleared(summary, _view.settlement)
 

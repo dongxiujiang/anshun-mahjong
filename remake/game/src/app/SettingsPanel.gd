@@ -205,6 +205,14 @@ func reset_values(profile: Dictionary, can_edit_profile: bool, care_before: Dict
 	UI.focus_later(_profile_button if can_edit_profile else _fields.table_theme)
 
 
+func dismiss_option_popup() -> bool:
+	for field in _fields.values():
+		if field is OptionButton and field.is_visible_in_tree() and field.get_popup().visible:
+			field.get_popup().hide()
+			return true
+	return false
+
+
 func _tab_changed(index: int) -> void:
 	var page := tabs.get_tab_control(index)
 	var config := UI.MotionFX.MotionConfig.section("overlay")

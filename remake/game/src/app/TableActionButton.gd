@@ -1,10 +1,12 @@
 extends Button
 ## 新中式玉石鎏金圆形操作按钮；合法动作仍严格来自权威下发。
 const Finish := preload("res://src/presentation/TableFinish.gd")
+const UI := preload("res://src/app/AppTheme.gd")
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const MotionFX = preload("res://src/presentation/MotionFX.gd")
 const BURST_SIZE := 8
 const BURST_COLORS := [Color("#ffe5a3"), Color("#efd085"), Color("#e5ae50")]
+static var _face_card_style := UI.elevated_card(Color("#f4ecd8"), 5, 3, Color("#b19050"), 1, 3)
 
 var action := ""
 var tile_id := -1
@@ -174,6 +176,14 @@ func _process(delta: float) -> void:
 func _has_point(point: Vector2) -> bool:
 	return point.distance_to(size * 0.5) <= minf(size.x, size.y) * 0.5
 
+func face_card_rect() -> Rect2:
+	var extent := Vector2(32, 42) * (minf(size.x, size.y) / 90.0)
+	return Rect2(Vector2((size.x - extent.x) * 0.5, -6.0 - extent.y), extent)
+
+func _action_font_size() -> int:
+	var visual_scale := minf(size.x, size.y) / 90.0
+	return maxi(14, roundi((31 if text.length() == 1 else 23) * visual_scale))
+
 func _draw() -> void:
 	_sync_processing()
 	var center := size * 0.5
@@ -222,9 +232,9 @@ func _draw() -> void:
 		draw_arc(center, radius - 3.0, 0, TAU, 64, Color.WHITE, 2.0, true)
 	var font := get_theme_default_font()
 	var visual_scale := minf(size.x, size.y) / 90.0
-	var font_size := maxi(14, roundi((31 if text.length() <= 2 else 23) * visual_scale))
+	var font_size := _action_font_size()
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var baseline := center + Vector2(-width * 0.5, font_size * 0.35 - (9.0 if icon else 0.0))
+	var baseline := center + Vector2(-width * 0.5, (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5)
 	if quality == "detail":
 		draw_string(font, baseline + Vector2(0.8, 1.8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.10, 0.05, 0.02, 0.75))
 		draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.18, 0.09, 0.04, 0.72))
@@ -233,8 +243,10 @@ func _draw() -> void:
 		ink = Finish.VERMILION if action == "ready" else Finish.INK
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 	if icon:
-		var image_size := Vector2(20, 26) * visual_scale
-		draw_texture_rect(icon, Rect2(center + Vector2(-10, 12) * visual_scale, image_size), false)
+		# Painted outside the hit shape, so the card does not intercept input.
+		var card := face_card_rect()
+		draw_style_box(_face_card_style, card)
+		draw_texture_rect(icon, card.grow(-3.0 * visual_scale), false, Color("#a9ada5") if disabled else Color.WHITE)
 	if recommended:
 		var star_size := roundi(23 * visual_scale)
 		var star_pos := center + Vector2(-star_size * 0.5, -radius * 0.42)
