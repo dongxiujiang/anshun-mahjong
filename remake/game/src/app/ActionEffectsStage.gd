@@ -3,6 +3,8 @@ extends Control
 ## 纯视觉表现层，mouse_filter = IGNORE，紧贴对应方位、清晰显示动作与对应牌面，绝不遮挡弃牌与手牌。
 
 const UI := preload("res://src/app/AppTheme.gd")
+const TileArt := preload("res://src/presentation/TileArt.gd")
+const CHINESE_DIGITS := "一二三四五六七八九"
 
 const Finish := preload("res://src/presentation/TableFinish.gd")
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
@@ -113,11 +115,15 @@ func play_action(kind: String, rel_seat: int = 0, subtitle: String = "") -> void
 		if _bursts[i].rel_seat == seat:
 			_bursts.remove_at(i)
 			break
-	var sub := subtitle.strip_edges()
+	var raw_sub := subtitle.strip_edges()
+	var parsed_tile := _parse_tile_value(raw_sub)
+	var sub := _format_tile_subtitle(raw_sub, parsed_tile)
+	var tile_tex := TileArt.face(parsed_tile) if not parsed_tile.is_empty() else null
 	_bursts.append({
 		"rel_seat": seat,
 		"title_line": _text_line(style.title, 22),
 		"sub_line": null if sub.is_empty() else _text_line(sub, 15),
+		"tile_tex": tile_tex,
 		"style": style,
 		"elapsed": 0.0,
 		"duration": float(_fx.callout_duration) * (1.15 if kind in ["charge_chicken", "burn_chicken"] else 1.0),
@@ -190,8 +196,10 @@ func _draw_callout(item: Dictionary, idx: int) -> void:
 	draw_set_transform(center, 0.0, Vector2.ONE * pop_scale)
 	var title: TextLine = item.title_line
 	var sub: TextLine = item.sub_line
-	var width := maxf(86.0, 42.0 + title.get_size().x + (10.0 + sub.get_size().x if sub else 0.0))
-	var rect := Rect2(-width * 0.5, -19.0, width, 38.0)
+	var tile_tex: Texture2D = item.get("tile_tex", null)
+	var icon_w := 24.0 if tile_tex != null else 0.0
+	var width := maxf(86.0, 42.0 + title.get_size().x + (10.0 + sub.get_size().x if sub else 0.0) + (icon_w + 6.0 if tile_tex != null else 0.0))
+	var rect := Rect2(-width * 0.5, -20.0, width, 40.0)
 	var boxes := _slot_boxes[idx]
 	var style: Dictionary = item.style
 	var fill: Color = style.fill
@@ -202,10 +210,17 @@ func _draw_callout(item: Dictionary, idx: int) -> void:
 		draw_style_box(_finish_slip, rect)
 		if not MotionConfig.reduce_motion:
 			Finish.flourish(self, _quality, Vector2(0, rect.position.y + 6), 28, t, alpha)
-		var x := -0.5 * (title.get_size().x + (sub.get_size().x + 9.0 if sub else 0.0))
+		var total_w := title.get_size().x + (sub.get_size().x + 9.0 if sub else 0.0) + (icon_w + 6.0 if tile_tex != null else 0.0)
+		var x := -0.5 * total_w
 		title.draw(get_canvas_item(), Vector2(x, -title.get_size().y * 0.5), Color(Finish.PEARL, alpha))
+		x += title.get_size().x
+		if tile_tex != null:
+			x += 6.0
+			draw_rect(Rect2(x, -14.0, 22.0, 28.0), Color(0.96, 0.93, 0.85, alpha), true)
+			draw_texture_rect(tile_tex, Rect2(x + 1.0, -13.0, 20.0, 26.0), false, Color(1, 1, 1, alpha))
+			x += 22.0
 		if sub:
-			sub.draw(get_canvas_item(), Vector2(x + title.get_size().x + 9.0, -sub.get_size().y * 0.5), Color("#d2dcca", alpha))
+			sub.draw(get_canvas_item(), Vector2(x + 6.0, -sub.get_size().y * 0.5), Color("#d2dcca", alpha))
 		draw_set_transform(Vector2.ZERO)
 		return
 	var glow := bool(_fx.callout_glow)
@@ -219,17 +234,45 @@ func _draw_callout(item: Dictionary, idx: int) -> void:
 		var length := width * 0.24
 		var start := rect.position + Vector2(lerpf(13.0, width - 13.0 - length, t), 1.5)
 		draw_line(start, start + Vector2.RIGHT * length, Color(1.0, 0.88, 0.57, sin(PI * t) * 0.65 * alpha), 1.0, true)
-	var stripe := Rect2(rect.position + Vector2(9, 8), Vector2(4, 22))
+	var stripe := Rect2(rect.position + Vector2(9, 9), Vector2(4, 22))
 	boxes.stripe.bg_color = Color(accent, 0.96 * alpha)
 	draw_style_box(boxes.stripe, stripe)
 	var title_pos := Vector2(stripe.end.x + 10.0, -title.get_size().y * 0.5)
 	title.draw_outline(get_canvas_item(), title_pos, 3, Color(0.04, 0.08, 0.07, 0.85 * alpha))
 	title.draw(get_canvas_item(), title_pos, Color(style.ink, alpha))
+	var cursor_x := title_pos.x + title.get_size().x
+	if tile_tex != null:
+		cursor_x += 6.0
+		draw_rect(Rect2(cursor_x, -14.0, 22.0, 28.0), Color(0.96, 0.93, 0.85, alpha), true)
+		draw_texture_rect(tile_tex, Rect2(cursor_x + 1.0, -13.0, 20.0, 26.0), false, Color(1, 1, 1, alpha))
+		cursor_x += 22.0
 	if sub:
-		var sep_x := title_pos.x + title.get_size().x + 5.0
+		var sep_x := cursor_x + 5.0
 		draw_line(Vector2(sep_x, -8), Vector2(sep_x, 8), Color(accent, 0.35 * alpha), 1.0, true)
 		sub.draw(get_canvas_item(), Vector2(sep_x + 6.0, -sub.get_size().y * 0.5), Color(style.sub, alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+static func _parse_tile_value(text: String) -> String:
+	if text.length() != 2:
+		return ""
+	var suit_char := text.right(1)
+	var suit: String = str({"万": "wan", "条": "tiao", "筒": "tong"}.get(suit_char, ""))
+	if suit.is_empty():
+		return ""
+	var rank_char := text.left(1)
+	var num := int(rank_char) if rank_char.is_valid_int() else (CHINESE_DIGITS.find(rank_char) + 1)
+	if num in range(1, 10):
+		return suit + str(num)
+	return ""
+
+
+static func _format_tile_subtitle(raw: String, tile_val: String) -> String:
+	if tile_val.is_empty():
+		return raw
+	var num := int(tile_val.right(1))
+	var suit_cn: String = str({"wan": "万", "tiao": "条", "tong": "筒"}.get(tile_val.left(-1), ""))
+	return CHINESE_DIGITS[num - 1] + suit_cn
 
 func _draw_banner(banner: Dictionary) -> void:
 	var t := clampf(float(banner.elapsed) / float(banner.duration), 0.0, 1.0)

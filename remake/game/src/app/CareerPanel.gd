@@ -3,6 +3,17 @@ extends VBoxContainer
 
 const UI := preload("res://src/app/AppTheme.gd")
 const Progress := preload("res://src/app/PlayerProgress.gd")
+const TileArt := preload("res://src/presentation/TileArt.gd")
+const BADGE_TILES := {
+	"first_win": ["wan1", "tiao1", "tong1"],
+	"streak_3": ["wan3", "tiao3", "tong3"],
+	"charge_chicken": ["tiao1"],
+	"gold_chicken": ["tiao1", "tiao2"],
+	"flush_master": ["wan1", "wan2", "wan3", "wan7", "wan8", "wan9"],
+	"seven_pairs": ["tong2", "tong2", "wan5", "wan5", "tiao8", "tiao8"],
+	"all_triplets": ["wan9", "wan9", "wan9", "tong4", "tong4", "tong4"],
+	"kong_bloom": ["tiao1", "tiao1", "tiao1", "tiao1"],
+}
 
 signal closed
 
@@ -71,6 +82,26 @@ func build(progress: Progress, nickname: String) -> void:
 		var desc := UI.label(str(spec.desc), 13, UI.INK if got else Color("#78887f"))
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vbox.add_child(desc)
+		var sample_tiles: Array = BADGE_TILES.get(id, [])
+		if not sample_tiles.is_empty():
+			var tile_row := HBoxContainer.new()
+			tile_row.add_theme_constant_override("separation", 2)
+			for val in sample_tiles:
+				var tex := TileArt.face(str(val))
+				if tex == null:
+					continue
+				var tcard := PanelContainer.new()
+				tcard.custom_minimum_size = Vector2(21, 29)
+				tcard.modulate = Color.WHITE if got else Color(0.72, 0.76, 0.74, 0.78)
+				tcard.add_theme_stylebox_override("panel", UI.card(Color("#f4ecd8"), 3, 1, UI.GOLD_BORDER if got else Color("#6e7e76"), 1))
+				var icon := TextureRect.new()
+				icon.texture = tex
+				icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				tcard.add_child(icon)
+				tile_row.add_child(tcard)
+			if tile_row.get_child_count() > 0:
+				vbox.add_child(tile_row)
 		grid.add_child(badge)
 	UI.MotionFX.animate_stagger_children(metrics.get_children())
 	var panel := UI.MotionFX.MotionConfig.section("panel")

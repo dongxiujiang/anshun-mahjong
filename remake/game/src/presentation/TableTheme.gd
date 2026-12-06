@@ -143,7 +143,7 @@ const TILE_BACKS := {
 	},
 	"celadon": {
 		"label": "月白青瓷",
-		"back": Color("#91c7bb"),
+		"back": Color("#4b8f82"),
 		"ivory": Color("#eef3ef"),
 	},
 }

@@ -533,7 +533,7 @@ static func build_settings(app) -> void:
 		var personal: Dictionary = values.duplicate(true)
 		if values.quality != app._settings.profile().quality:
 			personal["quality_manual"] = true
-		if not app._view.is_empty():
+		if not app._view.is_empty() and app._mode != "tutorial":
 			personal.erase("difficulty")
 			personal.erase("seat_difficulties")
 			if app._can_edit_room_settings():
@@ -558,7 +558,7 @@ static func build_settings(app) -> void:
 		app._apply_quality(values.quality)
 		app._apply_display_preferences(app._settings.profile())
 		app._apply_table_theme(app._settings.profile())
-		if is_instance_valid(app._client) and not app._view.is_empty():
+		if is_instance_valid(app._client) and not app._view.is_empty() and app._mode != "tutorial":
 			app._client.set_draw_style(values.draw_style)
 			app._client.set_player_profile(values)
 		if not app._round_projection.is_empty():
@@ -621,6 +621,8 @@ static func build_hud(app) -> void:
 	nav.add_child(app._teaching_button)
 	for control in nav.get_children():
 		control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if control is Button:
+			control.custom_minimum_size.y = maxf(control.custom_minimum_size.y, 44.0)
 	nav.resized.connect(app._queue_hud_layout);nav.minimum_size_changed.connect(app._queue_hud_layout)
 
 	# 排序 / 恢复排序独立放置于右下角拇指舒适区，不再挤在左上导航或左下窄角
@@ -666,11 +668,30 @@ static func build_hud(app) -> void:
 	app._teaching_advice = advice
 	app._hud.add_child(advice)
 	advice.position = Vector2(6, 76)
-	advice.custom_minimum_size.x = 150
+	advice.custom_minimum_size.x = 220
+	var advice_row := HBoxContainer.new()
+	advice_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	advice_row.add_theme_constant_override("separation", 8)
+	advice.add_child(advice_row)
+	var advice_card := PanelContainer.new()
+	advice_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	advice_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	advice_card.custom_minimum_size = Vector2(32, 44)
+	advice_card.add_theme_stylebox_override("panel", UI.card(Color("#f4ecd8"), 4, 2, UI.GOLD_BORDER, 1))
+	advice_card.hide()
+	var advice_face := TextureRect.new()
+	advice_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	advice_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	advice_face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	advice_card.add_child(advice_face)
+	advice_row.add_child(advice_card)
+	app._teaching_tile_card = advice_card
+	app._teaching_tile_face = advice_face
 	app._teaching_status = UI.label("", 16, UI.INK)
-	app._teaching_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	app._teaching_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	app._teaching_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	app._teaching_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	advice.add_child(app._teaching_status)
+	advice_row.add_child(app._teaching_status)
 	app._sort_status = UI.label("", 16, UI.INK)
 	app._sort_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	app._sort_status.max_lines_visible = 2
@@ -747,13 +768,13 @@ static func build_settlement(app) -> void:
 		final_view.minimum_size_changed.connect(app._queue_hud_layout)
 		final_view.resized.connect(app._queue_hud_layout)
 		app._peek_return_button = UI.button("返回结算", app._toggle_settlement_peek, true)
-		app._peek_return_button.custom_minimum_size = Vector2(124, 42)
+		app._peek_return_button.custom_minimum_size = Vector2(138, 48)
 		var holder := MarginContainer.new()
 		app._safe.add_child(holder)
 		holder.add_child(app._peek_return_button)
 		holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		holder.offset_left = -136; holder.offset_right = -8
-		holder.offset_top = 70; holder.offset_bottom = 116
+		holder.offset_left = -148; holder.offset_right = -8
+		holder.offset_top = 68; holder.offset_bottom = 118
 		holder.hide()
 	app._fit_settlement()
 	app._refresh_settlement_names()

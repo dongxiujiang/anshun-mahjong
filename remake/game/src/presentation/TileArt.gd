@@ -78,9 +78,9 @@ static func apply_quality(value: String) -> void:
 
 
 static func _apply_engraving(mat: ShaderMaterial) -> void:
-	mat.set_shader_parameter("engraving", _flat_engraving if _skin_id == "colorblind" else _engraving)
+	mat.set_shader_parameter("engraving", _flat_engraving if _skin_id in ["colorblind", "clear"] else _engraving)
 	if _quality == "smooth":
-		mat.set_shader_parameter("engraved_face", _skin_id == "clear" or MotionConfig.clear_priority)
+		mat.set_shader_parameter("engraved_face", MotionConfig.clear_priority and _skin_id == "classic")
 
 
 static func apply_skin(id: String) -> void:
@@ -90,7 +90,7 @@ static func apply_skin(id: String) -> void:
 	_skin_artwork = load(SKINS[id]) if SKINS.has(id) else _artwork
 	_skin_id = id
 	_artwork_image = null
-	if id == "colorblind" and _flat_engraving == null:
+	if id in ["colorblind", "clear"] and _flat_engraving == null:
 		# Accessible artwork has a different print position than the original engraved normal map.
 		var normal := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 		normal.fill(Color(0.5, 0.5, 1.0))

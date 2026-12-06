@@ -204,6 +204,8 @@ var _auto_play_button: Button
 var _auto_play_style_active := false
 var _teaching_status: Label
 var _teaching_advice: PanelContainer
+var _teaching_tile_card: PanelContainer
+var _teaching_tile_face: TextureRect
 var _recommended_action := ""
 var _recommended_tile := -1
 var _voice_status_text := ""
@@ -881,7 +883,7 @@ func _sync_telemetry() -> void:
 
 
 func _telemetry_metrics() -> Dictionary:
-	if is_instance_valid(_client) and _client.mode == "online":
+	if _mode == "online" and is_instance_valid(_client) and _client.mode == "online":
 		var metrics := _client.connection_metrics()
 		if _table_recovery != TableRecovery.NONE:
 			metrics.state = "reconnecting"
@@ -1266,9 +1268,11 @@ func _build_settings() -> void:
 
 func _sync_settings_operation()->void:
 	if _screen=="settings" and is_instance_valid(_room_settings_panel):
-		_room_settings_panel.show_operation_reminder(_mode!="solo" and not _waiting_for_foreground() and not _auto_play_active() and not _choices().get("actions",[]).is_empty())
+		_room_settings_panel.show_operation_reminder(_mode not in ["solo", "tutorial"] and not _waiting_for_foreground() and not _auto_play_active() and not _choices().get("actions",[]).is_empty())
 
 func _can_edit_room_settings() -> bool:
+	if _mode == "tutorial":
+		return false
 	var room: Dictionary = _view.get("room", {})
 	var seat: int = _view.get("seat", -1)
 	return not room.is_empty() and seat in range(4) and room.get("owner_player_id", "") == room.seats[seat].player_id
@@ -1913,8 +1917,31 @@ func _set_teaching_advice(text: String, action: String = "", tile_id: int = -1) 
 	_teaching_advice.visible = _screen == "play" and _teaching_enabled and not _auto_play_active() and not text.is_empty()
 	_recommended_action = action
 	_recommended_tile = tile_id
+	if is_instance_valid(_teaching_tile_card) and is_instance_valid(_teaching_tile_face):
+		var rec_val := _find_tile_value(tile_id)
+		var tex := TileArt.face(rec_val) if not rec_val.is_empty() else null
+		_teaching_tile_face.texture = tex
+		_teaching_tile_card.visible = tex != null and _teaching_advice.visible
 	for button in _buttons.get_children():
 		button.recommended = button.action == action and (button.tile_id < 0 or button.tile_id == tile_id)
+	if _teaching_advice.visible:
+		_queue_hud_layout()
+
+
+func _find_tile_value(tile_id: int) -> String:
+	if tile_id < 0 or _round_projection.is_empty():
+		return ""
+	for player in _round_projection.get("players", []):
+		for face in player.get("hand", []):
+			if int(face.get("id", -1)) == tile_id:
+				return str(face.get("value", ""))
+	var last_d: Dictionary = _round_projection.get("last_discard", {})
+	if int(last_d.get("tile_id", -1)) == tile_id:
+		return str(last_d.get("tile", ""))
+	var ch: Dictionary = _round_projection.get("choices", {})
+	if int(ch.get("tile_id", -1)) == tile_id:
+		return str(ch.get("value", ""))
+	return ""
 
 
 func _receive_teaching(result: Dictionary) -> void:
@@ -2069,8 +2096,8 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 			button.custom_minimum_size = slot.size * factor
 			button.size = button.custom_minimum_size
 			button.position = slot.position * factor
-		_response_preview.size = Vector2(40, 54) * factor
-		_response_preview.position = Vector2(-50, 7) * factor
+		_response_preview.size = Vector2(46, 62) * factor
+		_response_preview.position = Vector2(-56, 11) * factor
 	else:
 		var area := capture_hud_item("actions")
 		var width: float = float(area.width) * _safe.size.x
@@ -2187,6 +2214,7 @@ func _apply_hud_layout() -> void:
 	HudLayout.apply(_hud_items(), editable_hud_controls(), _safe)
 	if _screen == "play":
 		_clear_action_strip()
+		_clear_teaching_advice()
 		_refresh_smart_assist()
 	if is_instance_valid(_telemetry_bar) and _telemetry_bar.visible:
 		_telemetry_bar.refresh_now()
@@ -2194,6 +2222,24 @@ func _apply_hud_layout() -> void:
 		_constrain_settlement()
 		_clear_settlement_side_names()
 		_position_next_round()
+
+func _clear_teaching_advice() -> void:
+	if not is_instance_valid(_teaching_advice) or not _teaching_advice.is_visible_in_tree():
+		return
+	if _identities.size() <= 3 or not is_instance_valid(_identities[3]):
+		return
+	var adv_rect := _teaching_advice.get_global_rect()
+	var left_badge := _identities[3].get_global_rect()
+	if adv_rect.grow(6.0).intersects(left_badge):
+		var safe := _safe.get_global_rect()
+		var scale_xy: Vector2 = _teaching_advice.get_parent().get_global_transform_with_canvas().get_scale()
+		var target_x := minf(left_badge.end.x + 12.0, safe.end.x - adv_rect.size.x - 12.0)
+		var target_y := maxf(safe.position.y + 62.0, left_badge.position.y - adv_rect.size.y - 10.0)
+		if target_y >= safe.position.y + 56.0:
+			_teaching_advice.offset_transform_position.y += (target_y - adv_rect.position.y) / maxf(0.01, scale_xy.y)
+		else:
+			_teaching_advice.offset_transform_position.x += (target_x - adv_rect.position.x) / maxf(0.01, scale_xy.x)
+
 
 func _clear_action_strip() -> void:
 	if not _buttons.is_visible_in_tree(): return
@@ -2682,11 +2728,15 @@ func _open_round_review() -> void:
 	if _round_review_mistakes.is_empty():
 		return
 	_round_review_panel = RoundReviewPanel.new()
+	_round_review_panel.theme = MainLobbyBuilder.menu_theme(_ui_scale_level)
 	_safe.add_child(_round_review_panel)
 	_round_review_panel.show_mistakes(_round_review_mistakes, _close_round_review)
+	if _ui_scale_level != 0:
+		UI.apply_control_scale(_round_review_panel, UI.scale_factor(_ui_scale_level))
 	_round_review_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	var w := clampf(_safe.size.x * 0.68, 560.0, 740.0)
-	var h := clampf(_safe.size.y * 0.72, 340.0, 480.0)
+	var zoom := UI.scale_factor(_ui_scale_level)
+	var w := clampf(_safe.size.x * 0.72 * zoom, 560.0, _safe.size.x - 28.0)
+	var h := clampf(_safe.size.y * 0.76 * zoom, 340.0, _safe.size.y - 24.0)
 	_round_review_panel.custom_minimum_size = Vector2(w, h)
 	_round_review_panel.size = Vector2(w, h)
 	_round_review_panel.offset_left = -w * 0.5
@@ -2843,6 +2893,7 @@ func _start_tutorial_stage(stage_id: String, sync_step: bool = false) -> bool:
 	_stop_tutorial()
 	if is_instance_valid(_client):
 		_client._reset()
+		_client.mode = "solo"
 	_stop_room_recovery()
 	_table_recovery = TableRecovery.NONE
 	_restoring = false

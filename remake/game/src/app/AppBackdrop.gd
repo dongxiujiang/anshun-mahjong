@@ -38,13 +38,13 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#0b1c17"), true)
 		draw_rect(outer, Color(0.78, 0.64, 0.35, 0.18), false, 1.0)
 		return
-	# 1. 深墨翠基底
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#081512"), true)
+	# 1. 深墨翠基底（牌桌模式略提亮，避免普通流畅/精致档桌外发黑）
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#152c25") if table_background else Color("#081512"), true)
 	# 2. 柔和顶灯径向翡翠漫射晕
 	if _jade_glow == null:
 		var ramp := Gradient.new()
 		ramp.offsets = PackedFloat32Array([0.0, 0.33, 0.67, 1.0])
-		ramp.colors = PackedColorArray([Color("#233e30"), Color("#17372b"), Color("#0e241e"), Color("#081512")])
+		ramp.colors = PackedColorArray([Color("#2c4f40"), Color("#1f4235"), Color("#153028"), Color("#0f221d")])
 		_jade_glow = GradientTexture2D.new()
 		_jade_glow.width = 128
 		_jade_glow.height = 128

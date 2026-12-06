@@ -380,8 +380,8 @@ func _build_seat_difficulties_section(parent: Control, initial_pools) -> void:
 	_seat_diff_reset_btn = UI.button("全部跟随默认", func():
 		_apply_seat_difficulties_ui([[], [], [], []])
 	)
-	_seat_diff_reset_btn.custom_minimum_size = Vector2(116, 30)
-	_seat_diff_reset_btn.add_theme_font_size_override("font_size", 13)
+	_seat_diff_reset_btn.custom_minimum_size = Vector2(124, 38)
+	_seat_diff_reset_btn.add_theme_font_size_override("font_size", 14)
 	top.add_child(_seat_diff_reset_btn)
 
 	_seat_diff_buttons.clear()
@@ -409,9 +409,9 @@ func _build_seat_difficulties_section(parent: Control, initial_pools) -> void:
 			var btn := Button.new()
 			btn.toggle_mode = true
 			btn.text = AiPlayer.display_name(key)
-			btn.custom_minimum_size = Vector2(0, 32)
+			btn.custom_minimum_size = Vector2(0, 40)
 			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn.add_theme_font_size_override("font_size", 13)
+			btn.add_theme_font_size_override("font_size", 14)
 			btn.add_theme_stylebox_override("normal", normal_box)
 			btn.add_theme_stylebox_override("hover", hover_box)
 			btn.add_theme_stylebox_override("pressed", pressed_box)
@@ -523,6 +523,7 @@ func _slider(fields: GridContainer, text: String, key: String, value: float) -> 
 	slider.value = value
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size.y = 32
 	row.add_child(slider)
 	var amount := UI.label("%d%%" % roundi(value * 100.0), 14, UI.GOLD)
 	amount.custom_minimum_size.x = 44

@@ -2,6 +2,8 @@ extends Control
 ## 牌桌教学实操叠加层：顶部操作提示条 + 多种组合图解弹窗 + 通关结算面板。
 
 const UI := preload("res://src/app/AppTheme.gd")
+const TileArt := preload("res://src/presentation/TileArt.gd")
+const Catalog := preload("res://src/domain/TileCatalog.gd")
 const TutorialPanel := preload("res://src/app/TutorialPanel.gd")
 const DeckBuilder := preload("res://src/tutorial/TutorialDeckBuilder.gd")
 const Stages := preload("res://src/tutorial/TutorialStages.gd")
@@ -14,6 +16,7 @@ var _guide_bar := PanelContainer.new()
 var _title_label: Label
 var _step_label: Label
 var _prompt_label: Label
+var _stage_tiles := HBoxContainer.new()
 
 var _examples_modal := Control.new()
 var _examples_body := VBoxContainer.new()
@@ -43,20 +46,25 @@ func _build_guide_bar() -> void:
 	_guide_bar.anchor_right = 0.5
 	_guide_bar.anchor_top = 0.0
 	_guide_bar.anchor_bottom = 0.0
-	_guide_bar.offset_left = -380.0
-	_guide_bar.offset_right = 380.0
-	_guide_bar.offset_top = 54.0
-	_guide_bar.offset_bottom = 132.0
-	_guide_bar.add_theme_stylebox_override("panel", UI.elevated_card(Color("#0f2b23eb"), 12, 10, UI.GOLD_BORDER, 1, 6))
+	_guide_bar.offset_left = -410.0
+	_guide_bar.offset_right = 410.0
+	_guide_bar.offset_top = 48.0
+	_guide_bar.offset_bottom = 114.0
+	_guide_bar.add_theme_stylebox_override("panel", UI.elevated_card(Color("#0f2b23eb"), 10, 7, UI.GOLD_BORDER, 1, 6))
 	add_child(_guide_bar)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	_guide_bar.add_child(row)
+
+	_stage_tiles.add_theme_constant_override("separation", 3)
+	_stage_tiles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stage_tiles.hide()
+	row.add_child(_stage_tiles)
 
 	var text_col := VBoxContainer.new()
 	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_col.add_theme_constant_override("separation", 3)
+	text_col.add_theme_constant_override("separation", 2)
 	row.add_child(text_col)
 
 	var meta_row := HBoxContainer.new()
@@ -68,17 +76,20 @@ func _build_guide_bar() -> void:
 	meta_row.add_child(_step_label)
 	text_col.add_child(meta_row)
 
-	_prompt_label = UI.label("", 16, UI.INK)
+	_prompt_label = UI.label("", 15, UI.INK)
 	_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text_col.add_child(_prompt_label)
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 6)
 	var btn_ex := UI.button("牌型示例", _open_examples)
+	btn_ex.custom_minimum_size.y = 38
 	btn_ex.add_theme_font_size_override("font_size", 14)
 	var btn_retry := UI.button("重玩", func(): replay_requested.emit())
+	btn_retry.custom_minimum_size.y = 38
 	btn_retry.add_theme_font_size_override("font_size", 14)
 	var btn_back := UI.button("关卡", func(): exit_to_map_requested.emit())
+	btn_back.custom_minimum_size.y = 38
 	btn_back.add_theme_font_size_override("font_size", 14)
 	actions.add_child(btn_ex)
 	actions.add_child(btn_retry)
@@ -189,7 +200,39 @@ func begin_stage(stage: Dictionary) -> void:
 		child.queue_free()
 	var examples: Array = stage.get("examples", [])
 	_examples_body.add_child(TutorialPanel.build_examples_box(examples))
+	_refresh_stage_tiles(stage)
 	show()
+
+
+func _refresh_stage_tiles(stage: Dictionary) -> void:
+	for child in _stage_tiles.get_children():
+		_stage_tiles.remove_child(child)
+		child.queue_free()
+	var picks: Array[String] = []
+	var title_text := str(stage.get("title", ""))
+	if title_text.contains("鸡"):
+		picks = ["tiao1", "tiao2"]
+	else:
+		var examples: Array = stage.get("examples", [])
+		if not examples.is_empty() and examples[0] is Dictionary:
+			for raw in examples[0].get("tiles", []):
+				var v := str(raw)
+				if Catalog.valid_value(v) and picks.size() < 3:
+					picks.append(v)
+	for v in picks:
+		var tex := TileArt.face(v)
+		if tex == null:
+			continue
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(26, 36)
+		card.add_theme_stylebox_override("panel", UI.card(Color("#f4ecd8"), 4, 2, UI.GOLD_BORDER, 1))
+		var icon := TextureRect.new()
+		icon.texture = tex
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		card.add_child(icon)
+		_stage_tiles.add_child(card)
+	_stage_tiles.visible = _stage_tiles.get_child_count() > 0
 
 
 func apply_step(info: Dictionary) -> void:
