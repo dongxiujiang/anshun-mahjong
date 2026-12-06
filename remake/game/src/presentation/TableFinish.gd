@@ -1,11 +1,8 @@
 extends RefCounted
 ## Artwork for the two optional finishes. All coordinates are local paint coordinates.
-const PAPER := preload("res://assets/finishes/imprint.svg")
 const LACQUER := preload("res://assets/finishes/lacquer.svg")
 const INK_SLIP := preload("res://assets/finishes/ink-slip.svg")
 const INLAID_SLIP := preload("res://assets/finishes/inlaid-slip.svg")
-const VERMILION := Color("#953d30")
-const INK := Color("#343a34")
 const PEARL := Color("#ebdfbe")
 const SHELL := Color("#a8dfd1")
 
@@ -18,8 +15,8 @@ static func slip(quality: String, margin: float = 0.0, tint := Color.WHITE) -> S
 		box.set_content_margin(side, margin)
 	return box
 
-static func token(canvas: CanvasItem, quality: String, rect: Rect2, tint: Color, inlaid: bool = false) -> void:
-	canvas.draw_texture_rect(PAPER if quality == "soft_smooth" and not inlaid else LACQUER, rect, false, tint)
+static func token(canvas: CanvasItem, rect: Rect2, tint := Color.WHITE) -> void:
+	canvas.draw_texture_rect(LACQUER, rect, false, tint)
 
 # A dry print leaves two travelling strokes. The lacquer finish opens a fan of shell
 # slivers. Both are drawn from event progress and have no simulation or input state.

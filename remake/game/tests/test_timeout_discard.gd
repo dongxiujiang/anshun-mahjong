@@ -80,10 +80,10 @@ func _expiry(clock, prompt: int) -> Dictionary:
 	check(clock.begin_prompt(1, prompt, Clock.Kind.DISCARD, seats), "time ordinary discard for one seat")
 	check(clock.tick(1, prompt, now + 50000).is_empty(), "no fallback before animation completes")
 	check(clock.animation_finished(1, prompt, 1, now), "clock starts when action available")
-	check(clock.tick(1, prompt, now + 14999).is_empty(), "ordinary default 10+5 has no intent at 14.999 seconds")
-	now += 15000
+	check(clock.tick(1, prompt, now + 24999).is_empty(), "ordinary default 20+5 has no intent at 24.999 seconds")
+	now += 25000
 	var due: Array = clock.tick(1, prompt, now)
-	check(due.size() == 1 and due[0].action == "ai_discard" and clock.tick(1, prompt, now).is_empty(), "exactly one clock intent at fifteen seconds")
+	check(due.size() == 1 and due[0].action == "ai_discard" and clock.tick(1, prompt, now).is_empty(), "exactly one clock intent at twenty-five seconds")
 	return due[0]
 
 func _intent(prompt: int, seat: int) -> Dictionary:

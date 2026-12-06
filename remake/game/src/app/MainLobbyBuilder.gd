@@ -163,7 +163,7 @@ static func _browser(app, parent: Control) -> RoomBrowser:
 	browser.seat_selected.connect(app._select_room_seat)
 	browser.inspection_requested.connect(app._inspect_endpoint)
 	parent.add_child(browser)
-	browser.apply_quality(app.MotionConfig.DEFAULT_QUALITY)
+	browser.apply_quality(app._settings.profile().quality)
 	return browser
 
 
@@ -566,6 +566,7 @@ static func build_settings(app) -> void:
 			if is_instance_valid(app._table):app._table.set_hint_tile(-1)
 			app._set_teaching_advice("")
 		app._apply_sound(app._settings.profile())
+		app._apply_quality(values.quality)
 		app._apply_display_preferences(app._settings.profile())
 		if is_instance_valid(app._client) and not app._view.is_empty() and app._mode != "tutorial":
 			app._client.set_draw_style(values.draw_style)

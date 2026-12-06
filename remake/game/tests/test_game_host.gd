@@ -216,8 +216,9 @@ func _disconnected() -> void:
 	view = host.view_for("old")
 	check(view.round.choices.is_empty() and view.clock.phase == "waiting_animation", "ordinary timer waits after draw")
 	host.finish_presentation(instance, 1, view.round.prompt_id, 1)
+	var deadline: int = host.view_for("old").clock.deadline_ms
 	check(host.disconnect_human("old"), "last human can disconnect without closing")
-	raw_ms += 15001
+	raw_ms = deadline + 1
 	for spin in 18000:
 		await process_frame
 		if host._state.prompt_id != view.round.prompt_id:

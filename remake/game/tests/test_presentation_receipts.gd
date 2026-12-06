@@ -71,7 +71,7 @@ func _receipts()->void:
 	check(_ack(host,"south"),"draw receipt starts full operation timer")
 	var opened:Dictionary=host.view_for("south")
 	var deadline:int=opened.clock.deadline_ms
-	check(deadline==raw_ms+15000,"normal discard retains full ten plus five seconds")
+	check(opened.clock.duration_ms==20000 and deadline==raw_ms+25000,"normal discard starts with twenty seconds plus five seconds of grace")
 	check(not _ack(host,"south") and host.view_for("south").clock.deadline_ms==deadline,"duplicate receipt never restarts timer")
 	check(not host.acknowledge_presentation("south",instance_id,1,initial.round.prompt_id),"old cue cannot release new prompt")
 	await _close(host)

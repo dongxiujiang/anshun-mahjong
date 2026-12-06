@@ -72,7 +72,6 @@ func _visibility_changed() -> void:
 
 func _set_number_color() -> void:
 	var ink := Color("#ffcf6b") if _reminder else Color("#f7efdc")
-	if quality == "soft_smooth": ink = Finish.VERMILION if _reminder else Finish.INK
 	_number.add_theme_color_override("font_color", ink)
 	_number.add_theme_constant_override("outline_size", 0 if MotionConfig.is_soft(quality) else 3)
 
@@ -85,7 +84,7 @@ func _sync_pulse() -> void:
 func _process(delta: float) -> void:
 	_pulse_time += delta
 	var wave := 0.5 + 0.5 * sin(_pulse_time * float(_spec.urgent_pulse_hz))
-	_number.add_theme_color_override("font_color", Color("#ffe8ae").lerp(Color("#ffb089"), wave))
+	_number.add_theme_color_override("font_color", Color("#ffe8ae").lerp(Color("#ffcc74"), wave))
 	queue_redraw()
 
 func _fit() -> void:
@@ -140,11 +139,10 @@ func _draw() -> void:
 	var warning := Color("#ffb94f").lerp(Color("#ff6b4a"), wave)
 	var progress := warning if _reminder else Color("#edce83")
 	if MotionConfig.is_soft(quality):
-		var tint := Color("#f8bf97") if _reminder else Color.WHITE
-		Finish.token(self, quality, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), tint)
+		Finish.token(self, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0))
 		var origin := center + Vector2(-radius * 0.39, radius * 0.45)
 		var length := radius * 0.78
-		var ink := Finish.VERMILION if quality == "soft_smooth" else Finish.SHELL
+		var ink := Color("#ffcf6b") if _reminder else Finish.PEARL
 		draw_line(origin, origin + Vector2.RIGHT * length, Color(ink, 0.24), 2.0, true)
 		if _fraction > 0:
 			draw_line(origin, origin + Vector2.RIGHT * length * _fraction, ink, 2.5, true)

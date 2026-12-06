@@ -1,8 +1,8 @@
 extends RefCounted
 
-const QUALITY_LABELS := {"smooth": "流畅", "detail": "精致", "soft_smooth": "柔光·流畅", "soft_detail": "柔光·精致"}
-const DEFAULT_QUALITY := "soft_smooth"
-const FPS_CAPS := [30, 60, 90, 120]
+const QUALITY_LABELS := {"soft_smooth": "柔光·流畅", "soft_detail": "柔光·精致"}
+const DEFAULT_QUALITY := "soft_detail"
+const FPS_CAPS := [30, 60, 90, 120, 144, 165, 180, 240]
 
 const SPRING_RESPONSE := 0.24
 const SPRING_DAMPING := 0.72
@@ -332,7 +332,7 @@ static func normalize_quality(value: String) -> String:
 	return "detail" if value in ["detail", "soft_detail"] else "smooth"
 
 static func preset_id(value: String) -> String:
-	return value if QUALITY_LABELS.has(value) else "smooth"
+	return value if PRESETS.has(value) or QUALITY_LABELS.has(value) else DEFAULT_QUALITY
 
 static func set_quality(value: String) -> String:
 	var quality := preset_id(value)
@@ -354,11 +354,21 @@ static func set_reduce_motion(enabled: bool) -> bool:
 	particle_generation += 1
 	return true
 
-static func available_fps_caps(refresh_rate: float) -> Array[int]:
+static func available_fps_caps(refresh_rate: float, preferred: int = 0) -> Array[int]:
 	var result: Array[int] = []
+	var maximum := maxi(1, roundi(refresh_rate)) if is_finite(refresh_rate) and refresh_rate > 0.0 else -1
 	for cap in FPS_CAPS:
-		if refresh_rate <= 0.0 or cap <= roundi(refresh_rate): result.append(cap)
+		if maximum < 0 or cap <= maximum: result.append(cap)
+	if maximum > 0 and not result.has(maximum):
+		result.append(maximum)
+	if preferred > 0 and (maximum < 0 or preferred <= maximum) and not result.has(preferred):
+		result.append(preferred)
+		result.sort()
 	return result
+
+
+static func default_fps_cap(refresh_rate: float) -> int:
+	return maxi(1, roundi(refresh_rate)) if is_finite(refresh_rate) and refresh_rate > 0.0 else 60
 
 static func is_detail(value: String = "") -> bool:
 	return normalize_quality(current_quality if value.is_empty() else value) == "detail"

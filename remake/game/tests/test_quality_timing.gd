@@ -20,7 +20,7 @@ func _run() -> void:
 		for key in smooth:
 			if "duration" in key or "stagger" in key or key.ends_with("_in") or key.ends_with("_out") or key == "warmup_frames":
 				check(smooth[key] == detail[key], "%s.%s has one timeline for all quality modes" % [category, key])
-	for quality in Motion.QUALITY_LABELS:
+	for quality in Motion.PRESETS.keys() + Motion.QUALITY_LABELS.keys():
 		Motion.set_quality(quality)
 		var button := ActionButton.new()
 		button.configure("kong", "杠", func(): pass)

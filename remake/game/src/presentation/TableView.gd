@@ -532,7 +532,7 @@ func set_safe_insets(insets: Vector4) -> void:
 
 func apply_quality(value: String) -> void:
 	var previous_quality := quality
-	quality = value if MotionConfig.QUALITY_LABELS.has(value) else "smooth"
+	quality = MotionConfig.preset_id(value)
 	if (_dragging or _discard_dragging) and tiles.has(_press_id):
 		_drag_follow_smoothing = MotionConfig.section("tile", quality).drag_follow_smoothing
 		if _drag_follow_smoothing <= 0.0:

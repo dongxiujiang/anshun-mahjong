@@ -1,10 +1,13 @@
 extends RefCounted
 
 const Room := preload("res://src/session/RoomSession.gd")
+const TurnClock := preload("res://src/session/TurnClock.gd")
 const Catalog := preload("res://src/domain/TileCatalog.gd")
 const VoicePacks := preload("res://src/audio/VoicePacks.gd")
 const TableTheme := preload("res://src/presentation/TableTheme.gd")
 const AiPlayer := preload("res://src/ai/AiPlayer.gd")
+const MotionConfig := preload("res://src/presentation/MotionConfig.gd")
+const DEFAULT_AI_POOL := ["low", "medium", "speed", "defense", "aggressive"]
 const CARE_PRESET := {
 	"ui_scale": 2,
 	"tile_skin": "clear",
@@ -15,13 +18,13 @@ const CARE_PRESET := {
 const DEFAULTS := {
 	"nickname": "牌友",
 	"avatar": 1,
-	"draw_style": "a",
+	"draw_style": "random",
 	"suit_order": ["wan", "tiao", "tong"],
 	"hand_priority": "multiple",
 	"novice": false,
 	"teaching_enabled": false,
 	"smart_hints": true,
-	"table_theme": "jade_classic",
+	"table_theme": TableTheme.RANDOM_TABLE,
 	"tile_back": "jade",
 	"tile_back_style": "legacy",
 	"music": false,
@@ -35,11 +38,12 @@ const DEFAULTS := {
 	"microphone_gain": 0.8,
 	"speaker_gain": 0.8,
 	"difficulty": "medium",
-	"seat_difficulties": [[], [], [], []],
+	"seat_difficulties": [DEFAULT_AI_POOL, DEFAULT_AI_POOL, DEFAULT_AI_POOL, DEFAULT_AI_POOL],
+	"quality": MotionConfig.DEFAULT_QUALITY,
 	"directory_url": "",
 	"update_manifest_url": "",
-	"discard_seconds": 10,
-	"response_seconds": 5,
+	"discard_seconds": int(TurnClock.DISCARD_MS / 1000.0),
+	"response_seconds": int(TurnClock.RESPONSE_MS / 1000.0),
 	"ui_scale": 0,
 	"care_mode": false,
 	"tile_skin": "classic",
@@ -61,10 +65,13 @@ var _profile_complete := false
 
 func _init(path: String = "user://dongxiu-preferences-v1.cfg") -> void:
 	_path = path
+	_profile.fps_cap = MotionConfig.default_fps_cap(DisplayServer.screen_get_refresh_rate())
 	var saved := ConfigFile.new()
 	if saved.load(path) == OK and saved.get_value("format", "version", 0) == 1:
 		for key in DEFAULTS:
-			var value = saved.get_value("profile", key, DEFAULTS[key])
+			var value = saved.get_value("profile", key, _profile[key])
+			if key == "quality" and value in ["smooth", "detail"]:
+				value = "soft_" + value
 			if _valid(key, value):
 				_profile[key] = value
 		if saved.get_value("profile", "power_save", false) == true:
@@ -200,9 +207,11 @@ static func _valid(key: String, value) -> bool:
 		"tile_skin":
 			return value is String and value in ["classic", "clear", "colorblind"]
 		"fps_cap":
-			return value is int and value in [30, 60, 90, 120]
+			return value is int and value > 0
+		"quality":
+			return value is String and MotionConfig.QUALITY_LABELS.has(value)
 		"table_theme":
-			return value is String and TableTheme.TABLE_THEMES.has(value)
+			return value is String and value in TableTheme.TABLE_OPTION_ORDER
 		"tile_back":
 			return value is String and TableTheme.TILE_BACKS.has(value)
 		"tile_back_style":

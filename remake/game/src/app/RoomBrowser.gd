@@ -30,7 +30,7 @@ var _empty_hint: Label
 var _empty_message := ["暂无开放牌桌", "可以创建房间，或稍后刷新"]
 
 func apply_quality(value: String) -> void:
-	quality = value if MotionConfig.QUALITY_LABELS.has(value) else "smooth"
+	quality = MotionConfig.preset_id(value)
 	_viewport.msaa_3d = Viewport.MSAA_2X if MotionConfig.is_detail(quality) else Viewport.MSAA_DISABLED
 	for child in _world.get_children():
 		if child is Table:

@@ -188,6 +188,7 @@ func _draw() -> void:
 	_sync_processing()
 	var center := size * 0.5
 	var radius := minf(size.x, size.y) * 0.5 - 4.0
+	var win := action in ["win", "self_win"]
 	draw_set_transform(center * (1.0 - _pose.x) + Vector2.DOWN * _pose.y, 0.0, Vector2.ONE * _pose.x)
 	var base := Color(COLORS.get(action, "2c7250"))
 	if disabled:
@@ -199,11 +200,16 @@ func _draw() -> void:
 	if MotionConfig.is_soft(quality):
 		var tint := Color.WHITE
 		if disabled: tint = Color("#89918a")
-		elif is_pressed(): tint = Color("#c3bba3")
-		elif action in ["win", "self_win"]:
-			tint = Color("#ffd673") if quality == "soft_smooth" else Color("#eebc50").lerp(Color("#ffecac"), 0.5 + 0.5 * sin(_pulse))
-		elif action == "pass": tint = Color("#a5aca8")
-		Finish.token(self, quality, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), tint, true)
+		elif action == "pass": tint = Color("#c4b5be")
+		if not disabled and is_pressed(): tint = tint.darkened(0.14)
+		Finish.token(self, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), tint)
+		if win and not disabled:
+			var glow := 0.62 + 0.14 * sin(_pulse) if _spec.win_pulse_enabled else 0.62
+			var rim := PackedVector2Array([
+				center + Vector2(-0.72, -0.38) * radius, center + Vector2(-0.36, -0.76) * radius,
+				center + Vector2(0.36, -0.76) * radius, center + Vector2(0.72, -0.38) * radius,
+			])
+			draw_polyline(rim, Color("#ffda88", glow), 1.6, true)
 	elif quality == "smooth":
 		draw_circle(center + Vector2(0, 2.0), radius, Color(0, 0, 0, 0.14))
 		draw_circle(center, radius, base)
@@ -239,7 +245,7 @@ func _draw() -> void:
 		draw_string(font, baseline + Vector2(0.8, 1.8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.10, 0.05, 0.02, 0.75))
 		draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.18, 0.09, 0.04, 0.72))
 	var ink := Color("#fff8e3") if not disabled else Color("#bcc3be")
-	if not disabled and MotionConfig.is_soft(quality) and action == "ready":
+	if not disabled and MotionConfig.is_soft(quality) and (win or action == "ready"):
 		ink = Color("#ffda88")
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 	if icon:

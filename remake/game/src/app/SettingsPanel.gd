@@ -80,7 +80,7 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	content.add_child(match_cols)
 
 	var look_fields := _section_card(match_cols, "牌桌外观与辅助")
-	var theme_opt := _option_with_swatch(look_fields, "牌桌主题", "table_theme", TableTheme.table_labels(), TableTheme.TABLE_ORDER, profile.get("table_theme", "jade_classic"), true)
+	var theme_opt := _option_with_swatch(look_fields, "牌桌主题", "table_theme", TableTheme.table_labels(), TableTheme.TABLE_OPTION_ORDER, profile.get("table_theme", TableTheme.RANDOM_TABLE), true)
 	var back_style := _option(look_fields, "牌背样式", "tile_back_style", TableTheme.TILE_BACK_STYLES.values(),
 		TableTheme.TILE_BACK_STYLES.keys(), profile.get("tile_back_style", "legacy"))
 	_option_with_swatch(look_fields, "牌背颜色", "tile_back", TableTheme.tile_back_labels(), TableTheme.TILE_BACK_ORDER,
@@ -134,6 +134,8 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	var skin := _option(display_fields, "牌面样式", "tile_skin", ["经典", "清晰牌面", "色弱友好"],
 		["classic", "clear", "colorblind"], profile.get("tile_skin", "classic"))
 	skin.item_selected.connect(func(index: int): tile_skin_changed.emit(str(skin.get_item_metadata(index))))
+	var qualities := UI.MotionFX.MotionConfig.QUALITY_LABELS
+	_option(display_fields, "画质", "quality", qualities.values(), qualities.keys(), profile.get("quality", UI.MotionFX.MotionConfig.DEFAULT_QUALITY))
 	var fps_option := _option(display_fields, "帧率上限", "fps_cap", [], [], profile.fps_cap)
 	_fill_fps_options(profile.fps_cap)
 	_toggle(display_fields, "智能降帧", "smart_fps", profile.smart_fps)
@@ -279,15 +281,11 @@ func _fill_fps_options(configured: int) -> void:
 	_requested_fps_cap = configured
 	var option: OptionButton = _fields.fps_cap
 	option.clear()
-	var caps := UI.MotionFX.MotionConfig.available_fps_caps(DisplayServer.screen_get_refresh_rate())
+	var caps := UI.MotionFX.MotionConfig.available_fps_caps(DisplayServer.screen_get_refresh_rate(), configured)
 	for cap in caps:
 		option.add_item("%d FPS" % cap)
 		option.set_item_metadata(option.item_count - 1, cap)
-	option.disabled = caps.is_empty()
-	if caps.is_empty():
-		option.text = "低于 30 Hz"
-	else:
-		option.select(caps.find(mini(configured, caps.back())))
+	option.select(caps.find(mini(configured, caps.back())))
 
 func _preview_performance() -> void:
 	performance_changed.emit(_requested_fps_cap, _fields.smart_fps.button_pressed, _fields.clear_priority.button_pressed)
@@ -605,8 +603,8 @@ func _option_with_swatch(fields: GridContainer, text: String, key: String, label
 		if is_table:
 			var data := TableTheme.table_data(id)
 			chip_nodes[0].color = data.felt_center
-			chip_nodes[1].color = data.wood
-			chip_nodes[2].color = data.trim_gold
+			chip_nodes[1].color = TableTheme.table_data("indigo_ginkgo").felt_center if id == TableTheme.RANDOM_TABLE else data.wood
+			chip_nodes[2].color = TableTheme.table_data("plum_lacquer").felt_center if id == TableTheme.RANDOM_TABLE else data.trim_gold
 		else:
 			var data := TableTheme.tile_back_data(id)
 			var style := str(back_style.get_selected_metadata())

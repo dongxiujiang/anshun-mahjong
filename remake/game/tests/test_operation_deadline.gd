@@ -50,6 +50,7 @@ func _response_boundary()->void:
 	raw_ms+=20;check(_ack(host,"east"),"responder sees landed discard")
 	view=host.view_for("east")
 	check(view.round.choices.actions.has("win"),"responder has a genuine legal win")
+	check(view.clock.duration_ms==20000 and view.clock.deadline_ms==raw_ms+20000,"the authority gives the full twenty-second response window")
 	var prompt:int=view.round.prompt_id
 	var tile:int=view.round.choices.tile_id
 	raw_ms=view.clock.deadline_ms

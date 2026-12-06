@@ -427,10 +427,9 @@ func _test_action_clearance() -> void:
 		_check(pass_button.action == "pass" and pass_button.is_visible_in_tree() and not pass_button.disabled,
 			"manual pass is visible and enabled at %s" % resolution)
 		var names: Array = app._buttons.get_children().map(func(control): return control.action)
-		_check(names == ["win", "kong", "pong", "pass"], "response order is always win, kong, pong, pass")
-		var win_button: Button = app._buttons.get_child(0)
-		var pong_button: Button = app._buttons.get_child(2)
-		_check(win_button.size.y >= 70 and pass_button.size.y >= 58 and pass_button.position.x - pong_button.get_rect().end.x >= 28,
+		_check(names == ["pong", "kong", "win", "pass"], "response order is always pong, kong, win, pass")
+		var win_button: Button = app._buttons.get_child(2)
+		_check(win_button.size.y >= 70 and pass_button.size.y >= 58 and pass_button.position.x - win_button.get_rect().end.x >= 28,
 			"winning and passing retain their size and separated hot zones")
 		_check(app._response_preview.visible and app._response_tile_face.texture == TileArt.face(matching.value), "the enlarged face shows the actual response tile")
 		_check(app._table.tiles[matching.id].material_override == TileArt.highlight_material("match"), "matching concealed tiles light up for pong or kong")

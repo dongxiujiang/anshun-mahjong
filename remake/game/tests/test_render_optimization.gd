@@ -52,8 +52,8 @@ func _run() -> void:
 	legacy.set_value("profile", "quality", "soft")
 	legacy.save(path)
 	var loaded = Settings.new(path)
-	check(loaded.profile().fps_cap == 30 and not loaded.profile().has("quality_manual") and not loaded.profile().has("quality"),
-		"legacy power saving migrates to 30 FPS and retired quality values are ignored")
+	check(loaded.profile().fps_cap == 30 and not loaded.profile().has("quality_manual") and loaded.profile().quality == MotionConfig.DEFAULT_QUALITY,
+		"legacy power saving migrates to 30 FPS and an unknown quality falls back to soft detail")
 	check(not loaded.update({"smart_fps": "yes"}), "reject invalid boolean settings")
 	var panel = SettingsPanel.new()
 	root.add_child(panel)
@@ -77,7 +77,7 @@ func _run() -> void:
 	app._settings = loaded
 	root.add_child(app)
 	await process_frame
-	check(app._table.quality == MotionConfig.DEFAULT_QUALITY, "the application uses the unified preset")
+	check(app._table.quality == MotionConfig.DEFAULT_QUALITY, "the application uses soft detail by default")
 	app._apply_quality("smooth")
 	check(app._board_world.msaa_3d == Viewport.MSAA_DISABLED and app._table.camera.environment.reflected_light_source == Environment.REFLECTION_SOURCE_DISABLED, "smooth disables msaa and bg reflection")
 	app._apply_quality("detail")
@@ -90,7 +90,10 @@ func _run() -> void:
 	app._apply_display_preferences(loaded.profile())
 	check(Engine.max_fps == 90, "active frame rate uses the chosen cap")
 	check(MotionConfig.available_fps_caps(59.94) == [30, 60] and MotionConfig.available_fps_caps(90.0) == [30, 60, 90]
-		and MotionConfig.available_fps_caps(24.0).is_empty(), "cap choices follow the refresh rate")
+		and MotionConfig.available_fps_caps(24.0) == [24], "cap choices follow the refresh rate")
+	check(MotionConfig.available_fps_caps(75.0) == [30, 60, 75] and MotionConfig.available_fps_caps(144.0).back() == 144
+		and MotionConfig.default_fps_cap(120.0) == 120 and MotionConfig.default_fps_cap(-1.0) == 60,
+		"new profiles use the reported refresh rate, with 60 FPS when detection fails")
 	app._screen = "play"
 	var start: int = app._last_frame_activity
 	app._update_smart_fps(start + 1999)

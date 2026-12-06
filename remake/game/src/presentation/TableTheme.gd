@@ -2,12 +2,14 @@ extends RefCounted
 ## 牌桌桌布、边框与牌背的新中式主题定义。只影响视觉材质，不改变任何牌桌物理坐标或规则。
 
 const TABLE_ORDER := ["jade_classic", "walnut_classic", "obsidian_gold", "bamboo_mist", "indigo_ginkgo", "plum_lacquer"]
+const RANDOM_TABLE := "random"
+const TABLE_OPTION_ORDER := [RANDOM_TABLE] + TABLE_ORDER
 const TILE_BACK_ORDER := ["jade", "amber", "porcelain", "cinnabar", "apricot_glaze", "celadon"]
 const TILE_BACK_STYLES := {"legacy": "旧版牌背", "carved": "新版牌背"}
 
 const TABLE_THEMES := {
 	"jade_classic": {
-		"label": "翠玉雅轩（默认）",
+		"label": "翠玉雅轩",
 		"bg": Color("#9e988a"),
 		"felt_center": Color("#326858"),
 		"felt_edge": Color("#214c41"),
@@ -166,7 +168,7 @@ static func tile_back_color(id: String, style: String) -> Color:
 	return data.carved if style == "carved" else data.back
 
 static func table_labels() -> Array:
-	return TABLE_ORDER.map(func(id): return TABLE_THEMES[id].label)
+	return TABLE_OPTION_ORDER.map(func(id): return "百变牌桌" if id == RANDOM_TABLE else TABLE_THEMES[id].label)
 
 static func tile_back_labels() -> Array:
 	return TILE_BACK_ORDER.map(func(id): return TILE_BACKS[id].label)

@@ -48,6 +48,7 @@ const RoomDirectory := preload("res://src/network/RoomDirectory.gd")
 const RoomBrowser := preload("res://src/app/RoomBrowser.gd")
 const TableTransition := preload("res://src/presentation/TableTransition.gd")
 const TableView := preload("res://src/presentation/TableView.gd")
+const TableTheme := preload("res://src/presentation/TableTheme.gd")
 const TileArt := preload("res://src/presentation/TileArt.gd")
 const VoiceController := preload("res://src/audio/VoiceController.gd")
 const SoundStage := preload("res://src/audio/SoundStage.gd")
@@ -62,7 +63,7 @@ const ACTION_NAMES := {
 	"discard": "出牌", "ready": "报听", "concealed_kong": "暗杠", "add_kong": "加杠",
 	"self_win": "自摸", "win": "胡", "pong": "碰", "kong": "杠", "pass": "过",
 }
-const ACTION_ORDER := ["win", "kong", "concealed_kong", "add_kong", "pong", "self_win", "ready", "pass"]
+const ACTION_ORDER := ["pong", "kong", "win", "concealed_kong", "add_kong", "self_win", "ready", "pass"]
 const ACTION_HAPTICS_MS := {
 	"discard": 20, "ready": 20, "pong": 40, "kong": 40,
 	"concealed_kong": 40, "add_kong": 40, "win": 80, "self_win": 80,
@@ -213,6 +214,9 @@ var _speaker_error := ""
 var _buttons: Control
 var _response_preview: PanelContainer
 var _response_tile_face: TextureRect
+var _table_theme_rng := RandomNumberGenerator.new()
+var _random_table_theme := ""
+var _table_theme_round := []
 var _win_feedback: WinFeedback
 var _flip_reveal: FlipChickenReveal
 var _pending_settlement_key := ""
@@ -273,7 +277,7 @@ func _ready() -> void:
 	_teaching_enabled = _settings.profile().get("teaching_enabled", false)
 	_setup_services()
 	_setup_sound()
-	_apply_quality(MotionConfig.DEFAULT_QUALITY)
+	_apply_quality(_settings.profile().quality)
 	_apply_display_preferences(_settings.profile())
 	get_viewport().gui_focus_changed.connect(_keyboard_focus_changed)
 	_apply_table_theme(_settings.profile())
@@ -531,8 +535,8 @@ func _vibrate(milliseconds: int) -> void:
 		Input.vibrate_handheld(milliseconds)
 
 func _apply_performance(fps_cap: int, smart_fps: bool, clear_priority: bool) -> void:
-	var caps := MotionConfig.available_fps_caps(DisplayServer.screen_get_refresh_rate())
-	_fps_cap = 30 if caps.is_empty() else mini(fps_cap, caps.back())
+	var caps := MotionConfig.available_fps_caps(DisplayServer.screen_get_refresh_rate(), fps_cap)
+	_fps_cap = mini(fps_cap, caps.back())
 	_smart_fps = smart_fps
 	_keyboard_focus_changed(get_viewport().gui_get_focus_owner())
 	_wake_frame_rate()
@@ -557,8 +561,18 @@ func _update_smart_fps(now: int) -> void:
 func _apply_table_theme(profile: Dictionary) -> void:
 	TileArt.apply_skin(str(profile.get("tile_skin", "classic")))
 	if is_instance_valid(_table):
-		_table.apply_theme(str(profile.get("table_theme", "jade_classic")), str(profile.get("tile_back", "jade")),
+		var theme_id := str(profile.get("table_theme", "jade_classic"))
+		if theme_id == TableTheme.RANDOM_TABLE:
+			if _random_table_theme.is_empty(): _pick_table_theme()
+			theme_id = _random_table_theme
+		_table.apply_theme(theme_id, str(profile.get("tile_back", "jade")),
 			str(profile.get("tile_back_style", "legacy")))
+
+
+func _pick_table_theme() -> void:
+	var themes: Array = TableTheme.TABLE_ORDER.duplicate()
+	themes.erase(_random_table_theme)
+	_random_table_theme = themes[_table_theme_rng.randi_range(0, themes.size() - 1)]
 
 
 func _fit_safe_area(refit_table: bool = true) -> void:
@@ -1559,6 +1573,16 @@ func _view_changed(view: Dictionary) -> void:
 	_restoring = false
 	_clock = _view.get("clock", {})
 	var round_view: Dictionary = _view.get("round", {})
+	var room: Dictionary = view.get("room", {})
+	var rolling: bool = room.get("rolling", false)
+	if rolling or int(room.get("phase", -1)) == Room.Phase.IN_ROUND:
+		var theme_round := [room.room_instance_id, int(room.get("round_number", 0)) + int(rolling)]
+		if theme_round != _table_theme_round:
+			_table_theme_round = theme_round
+			_pick_table_theme()
+			var profile := _settings.profile()
+			if profile.table_theme == TableTheme.RANDOM_TABLE:
+				_apply_table_theme(profile)
 	var presentation: Dictionary = _view.get("presentation", {})
 	if not presentation.is_empty():
 		_presentation_required(presentation)

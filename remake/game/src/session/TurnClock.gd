@@ -3,8 +3,8 @@ extends RefCounted
 
 enum Kind { DISCARD, RESPONSE }
 
-const DISCARD_MS := 10000
-const RESPONSE_MS := 5000
+const DISCARD_MS := 20000
+const RESPONSE_MS := 20000
 const GRACE_MS := 5000
 const REMINDER_MS := 3000
 
