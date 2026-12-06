@@ -668,11 +668,15 @@ static func build_hud(app) -> void:
 	app._teaching_advice = advice
 	app._hud.add_child(advice)
 	advice.position = Vector2(6, 76)
-	advice.custom_minimum_size.x = 220
+	advice.custom_minimum_size.x = 248
+	var advice_col := VBoxContainer.new()
+	advice_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	advice_col.add_theme_constant_override("separation", 5)
+	advice.add_child(advice_col)
 	var advice_row := HBoxContainer.new()
 	advice_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	advice_row.add_theme_constant_override("separation", 8)
-	advice.add_child(advice_row)
+	advice_col.add_child(advice_row)
 	var advice_card := PanelContainer.new()
 	advice_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	advice_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -692,6 +696,20 @@ static func build_hud(app) -> void:
 	app._teaching_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	app._teaching_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	advice_row.add_child(app._teaching_status)
+	var waits_row := HFlowContainer.new()
+	waits_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	waits_row.add_theme_constant_override("h_separation", 5)
+	waits_row.add_theme_constant_override("v_separation", 3)
+	waits_row.hide()
+	advice_col.add_child(waits_row)
+	app._teaching_waits_row = waits_row
+	var risk_lbl := UI.label("", 13, Color("#a9d8ea"))
+	risk_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	risk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	risk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	risk_lbl.hide()
+	advice_col.add_child(risk_lbl)
+	app._teaching_risk_label = risk_lbl
 	app._sort_status = UI.label("", 16, UI.INK)
 	app._sort_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	app._sort_status.max_lines_visible = 2

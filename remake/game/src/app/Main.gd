@@ -206,6 +206,8 @@ var _teaching_status: Label
 var _teaching_advice: PanelContainer
 var _teaching_tile_card: PanelContainer
 var _teaching_tile_face: TextureRect
+var _teaching_waits_row: HFlowContainer
+var _teaching_risk_label: Label
 var _recommended_action := ""
 var _recommended_tile := -1
 var _voice_status_text := ""
@@ -1912,7 +1914,7 @@ func _request_teaching() -> void:
 	if _teaching.recommend(coach_view):
 		if _teaching_status.text.is_empty(): _set_teaching_advice("正在分析")
 
-func _set_teaching_advice(text: String, action: String = "", tile_id: int = -1) -> void:
+func _set_teaching_advice(text: String, action: String = "", tile_id: int = -1, detail: Dictionary = {}, opponent_notes: Array = []) -> void:
 	_teaching_status.text = text
 	_teaching_advice.visible = _screen == "play" and _teaching_enabled and not _auto_play_active() and not text.is_empty()
 	_recommended_action = action
@@ -1922,6 +1924,55 @@ func _set_teaching_advice(text: String, action: String = "", tile_id: int = -1) 
 		var tex := TileArt.face(rec_val) if not rec_val.is_empty() else null
 		_teaching_tile_face.texture = tex
 		_teaching_tile_card.visible = tex != null and _teaching_advice.visible
+	if is_instance_valid(_teaching_waits_row):
+		for child in _teaching_waits_row.get_children():
+			_teaching_waits_row.remove_child(child)
+			child.queue_free()
+		var waits: Array = detail.get("wait_tiles", [])
+		if _teaching_advice.visible and not waits.is_empty():
+			var shanten_val: int = int(detail.get("shanten", 1))
+			var tag := UI.label("听" if shanten_val == 0 else "进张", 12, UI.MUTED)
+			tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			_teaching_waits_row.add_child(tag)
+			for i in mini(4, waits.size()):
+				var entry = waits[i]
+				if not (entry is Dictionary):
+					continue
+				var wt: String = str(entry.get("tile", ""))
+				var rem: int = int(entry.get("remaining", 0))
+				var wtex := TileArt.face(wt)
+				if wtex == null:
+					continue
+				var cell := HBoxContainer.new()
+				cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				cell.add_theme_constant_override("separation", 2)
+				var mini_card := PanelContainer.new()
+				mini_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				mini_card.custom_minimum_size = Vector2(20, 28)
+				mini_card.add_theme_stylebox_override("panel", UI.card(Color("#f4ecd8"), 3, 1, Color("#cfbd99"), 1))
+				var icon := TextureRect.new()
+				icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				icon.texture = wtex
+				icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				mini_card.add_child(icon)
+				cell.add_child(mini_card)
+				var r_lbl := UI.label("剩%d" % rem, 11, Color("#89f0bd") if rem >= 3 else (Color("#f0c977") if rem > 0 else Color("#f18c78")))
+				r_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				r_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				cell.add_child(r_lbl)
+				_teaching_waits_row.add_child(cell)
+		_teaching_waits_row.visible = _teaching_advice.visible and _teaching_waits_row.get_child_count() > 0
+	if is_instance_valid(_teaching_risk_label):
+		var meta_lines := PackedStringArray()
+		var risk_text: String = str(detail.get("risk_text", ""))
+		if not risk_text.is_empty():
+			meta_lines.append("风险：" + risk_text)
+		if not opponent_notes.is_empty():
+			meta_lines.append("对手：" + str(opponent_notes[0]))
+		_teaching_risk_label.text = "\n".join(meta_lines)
+		_teaching_risk_label.visible = _teaching_advice.visible and not meta_lines.is_empty()
 	for button in _buttons.get_children():
 		button.recommended = button.action == action and (button.tile_id < 0 or button.tile_id == tile_id)
 	if _teaching_advice.visible:
@@ -1959,12 +2010,18 @@ func _receive_teaching(result: Dictionary) -> void:
 	var rec_action := str(result.get("action", ""))
 	var rec_id := int(result.get("tile_id", -1))
 	var sentence := str(result.message).trim_suffix("。").split("，", true, 1)
-	var reasons = result.get("reasons", [])
-	var reason := str(reasons[0]) if not reasons.is_empty() else (sentence[1] if sentence.size() > 1 else "")
+	var detail: Dictionary = result.get("advice_detail", {})
+	var opp_notes: Array = result.get("opponent_notes", [])
+	var status_line: String = str(detail.get("status_text", ""))
 	var display_text: String = sentence[0] + "。"
-	if not reason.is_empty():
-		display_text += "\n" + reason.replace("\n", " ").trim_suffix("。") + "。"
-	_set_teaching_advice(display_text, rec_action, rec_id)
+	if not status_line.is_empty():
+		display_text += "\n" + status_line
+	else:
+		var reasons = result.get("reasons", [])
+		var reason := str(reasons[0]) if not reasons.is_empty() else (sentence[1] if sentence.size() > 1 else "")
+		if not reason.is_empty():
+			display_text += "\n" + reason.replace("\n", " ").trim_suffix("。") + "。"
+	_set_teaching_advice(display_text, rec_action, rec_id, detail, opp_notes)
 	if is_instance_valid(_table):
 		var playable: bool = rec_id >= 0 and rec_action in ["discard", "ready", "concealed_kong", "add_kong"] and _choices().get(rec_action + "_ids", []).has(rec_id)
 		_table.set_hint_tile(rec_id if playable else -1)
@@ -2096,8 +2153,8 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 			button.custom_minimum_size = slot.size * factor
 			button.size = button.custom_minimum_size
 			button.position = slot.position * factor
-		_response_preview.size = Vector2(46, 62) * factor
-		_response_preview.position = Vector2(-56, 11) * factor
+		_response_preview.size = Vector2(54, 72) * factor
+		_response_preview.position = Vector2(-64, 13) * factor
 	else:
 		var area := capture_hud_item("actions")
 		var width: float = float(area.width) * _safe.size.x
@@ -2230,15 +2287,17 @@ func _clear_teaching_advice() -> void:
 		return
 	var adv_rect := _teaching_advice.get_global_rect()
 	var left_badge := _identities[3].get_global_rect()
-	if adv_rect.grow(6.0).intersects(left_badge):
+	if adv_rect.grow(8.0).intersects(left_badge):
 		var safe := _safe.get_global_rect()
 		var scale_xy: Vector2 = _teaching_advice.get_parent().get_global_transform_with_canvas().get_scale()
-		var target_x := minf(left_badge.end.x + 12.0, safe.end.x - adv_rect.size.x - 12.0)
-		var target_y := maxf(safe.position.y + 62.0, left_badge.position.y - adv_rect.size.y - 10.0)
-		if target_y >= safe.position.y + 56.0:
-			_teaching_advice.offset_transform_position.y += (target_y - adv_rect.position.y) / maxf(0.01, scale_xy.y)
+		var fit_above_y: float = left_badge.position.y - adv_rect.size.y - 10.0
+		if fit_above_y >= safe.position.y + 56.0:
+			_teaching_advice.offset_transform_position.y += (fit_above_y - adv_rect.position.y) / maxf(0.01, scale_xy.y)
 		else:
+			var target_x: float = minf(left_badge.end.x + 12.0, safe.end.x - adv_rect.size.x - 12.0)
+			var target_y: float = safe.position.y + 62.0
 			_teaching_advice.offset_transform_position.x += (target_x - adv_rect.position.x) / maxf(0.01, scale_xy.x)
+			_teaching_advice.offset_transform_position.y += (target_y - adv_rect.position.y) / maxf(0.01, scale_xy.y)
 
 
 func _clear_action_strip() -> void:

@@ -63,7 +63,7 @@ func _run() -> void:
 		root.add_child(transition)
 		table.apply_quality(quality)
 		var tier := Motion.normalize_quality(quality)
-		var classic_energy := float(Table.TableTheme.table_data("jade_classic").key_energy) * (0.94 if tier == "detail" else 1.0)
+		var classic_energy := float(Table.TableTheme.table_data("jade_classic").key_energy) * (0.88 if tier == "detail" else 1.0)
 		var expected_energy := classic_energy * (0.72 if quality.begins_with("soft_") else 1.0)
 		check(is_equal_approx(table._key_light.light_energy, expected_energy), "preset controls the key light in " + quality)
 		table.apply_theme("plum_lacquer", "celadon")

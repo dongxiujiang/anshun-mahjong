@@ -130,6 +130,8 @@ static func explain(view: Dictionary, level: String, decision: Dictionary) -> Di
 				message += "。"
 
 	var result := {"prompt_id": legal.prompt_id, "action": action, "tile_id": id, "tile": tile, "message": message}
+	var base_dealin := -1.0
+	var base_meta: Dictionary = {}
 	var master = Ai.pro_policy() if level == "pro" else Ai.master_policy() if level == "high" else null
 	if master != null and master.loaded:
 		var eval := ProSearch.evaluate(view, master) if (level == "pro" and master.model_version == 2) else master.evaluate(view)
@@ -140,6 +142,9 @@ static func explain(view: Dictionary, level: String, decision: Dictionary) -> Di
 			var alt_item: Dictionary = ranked[1] if ranked.size() >= 2 else {}
 			if not chosen_item.is_empty() and str(chosen_item.action) != str(ranked[0].action) or (not chosen_item.is_empty() and str(chosen_item.tile) != str(ranked[0].tile)):
 				alt_item = ranked[0]
+			var active_item: Dictionary = chosen_item if not chosen_item.is_empty() else ranked[0]
+			base_dealin = float(active_item.get("p_dealin", -1.0))
+			base_meta = active_item.get("meta", {})
 			var top_choices := []
 			for i in mini(3, ranked.size()):
 				var item: Dictionary = ranked[i]
@@ -154,12 +159,14 @@ static func explain(view: Dictionary, level: String, decision: Dictionary) -> Di
 					"p_ready": float(item.p_ready),
 					"p_dealin": float(item.p_dealin),
 				})
-			var reasons := build_reasons(chosen_item if not chosen_item.is_empty() else ranked[0], alt_item)
+			var reasons := build_reasons(active_item, alt_item)
 			result["coach_mode"] = "pro" if level == "pro" else "master"
 			result["v_points"] = float(eval.get("v_points", 0.0))
 			result["top_choices"] = top_choices
 			result["reasons"] = reasons
 			result["coach_summary"] = build_coach_summary(message, top_choices, reasons)
+	result["advice_detail"] = analyze_option(view, action, tile, base_dealin, base_meta)
+	result["opponent_notes"] = analyze_opponents(view)
 	return result
 
 
@@ -278,3 +285,223 @@ static func tile_name(tile: String) -> String:
 
 static func _name(tile: String) -> String:
 	return tile_name(tile)
+
+
+static func _suit_cn(suit: String) -> String:
+	match suit:
+		"wan": return "万子"
+		"tiao": return "条子"
+		"tong": return "筒子"
+	return suit
+
+
+static func _visible_counts(view: Dictionary, viewer: int) -> Dictionary:
+	var seen: Dictionary = {}
+	var players: Array = view.get("players", [])
+	for i in players.size():
+		var p: Dictionary = players[i]
+		if i == viewer:
+			for f in p.get("hand", []):
+				var v: String = str(f.get("value", ""))
+				if Catalog.valid_value(v):
+					seen[v] = int(seen.get(v, 0)) + 1
+		for d in p.get("discards", []):
+			var v: String = str(d.get("value", ""))
+			if Catalog.valid_value(v):
+				seen[v] = int(seen.get(v, 0)) + 1
+		for m in p.get("melds", []):
+			var v: String = str(m.get("tile", ""))
+			if Catalog.valid_value(v):
+				var kind: String = str(m.get("kind", "pong"))
+				var cnt: int = 4 if kind.contains("kong") else 3
+				seen[v] = int(seen.get(v, 0)) + cnt
+	return seen
+
+
+static func analyze_option(view: Dictionary, action: String, tile: String, p_dealin: float = -1.0, meta: Dictionary = {}) -> Dictionary:
+	var players: Array = view.get("players", [])
+	var viewer: int = int(view.get("viewer_seat", 0))
+	if viewer < 0 or viewer >= players.size():
+		return {}
+	var me: Dictionary = players[viewer]
+	var concealed: Array = []
+	for f in me.get("hand", []):
+		var v: String = str(f.get("value", ""))
+		if Catalog.valid_value(v):
+			concealed.append(v)
+	var melds: Array = []
+	for m in me.get("melds", []):
+		melds.append(m)
+
+	var seen: Dictionary = _visible_counts(view, viewer)
+	var after_hand: Array = concealed.duplicate()
+	var after_melds: Array = melds.duplicate()
+	if action in ["discard", "ready"] and Catalog.valid_value(tile):
+		after_hand.erase(tile)
+	elif action == "pong" and Catalog.valid_value(tile):
+		after_hand.erase(tile)
+		after_hand.erase(tile)
+		after_melds.append({"kind": "pong", "tile": tile, "concealed": false})
+	elif action == "kong" and Catalog.valid_value(tile):
+		for _k in 3:
+			after_hand.erase(tile)
+		after_melds.append({"kind": "kong", "tile": tile, "concealed": false})
+	elif action == "concealed_kong" and Catalog.valid_value(tile):
+		for _k in 4:
+			after_hand.erase(tile)
+		after_melds.append({"kind": "concealed_kong", "tile": tile, "concealed": true})
+	elif action == "add_kong" and Catalog.valid_value(tile):
+		after_hand.erase(tile)
+
+	var shanten: int = Shanten.shanten(after_hand, after_melds)
+	var wait_tiles: Array = []
+	var total_remaining: int = 0
+	var total_types: int = 0
+	var status_text: String = ""
+
+	if action in ["win", "self_win"]:
+		shanten = -1
+		status_text = "直接胡牌"
+	elif shanten == 0:
+		var waits: Array = Rules.waiting_tiles(after_hand, after_melds)
+		waits = Tiles.sort_hand(waits)
+		total_types = waits.size()
+		for w_raw in waits:
+			var w: String = str(w_raw)
+			var rem: int = maxi(0, 4 - int(seen.get(w, 0)))
+			total_remaining += rem
+			wait_tiles.append({"tile": w, "remaining": rem})
+		if total_types > 0:
+			status_text = "听 %d 种牌，共剩 %d 张" % [total_types, total_remaining]
+		else:
+			status_text = "已听牌"
+	else:
+		var adv: Array = []
+		for suit in Catalog.SUITS:
+			for num in range(1, 10):
+				var cand: String = suit + str(num)
+				var rem: int = maxi(0, 4 - int(seen.get(cand, 0)))
+				if rem <= 0:
+					continue
+				var probe: Array = after_hand.duplicate()
+				probe.append(cand)
+				if Shanten.shanten(probe, after_melds) < shanten:
+					total_types += 1
+					total_remaining += rem
+					adv.append({"tile": cand, "remaining": rem})
+		adv.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if int(a.remaining) != int(b.remaining):
+				return int(a.remaining) > int(b.remaining)
+			return str(a.tile) < str(b.tile)
+		)
+		wait_tiles = adv.slice(0, mini(6, adv.size()))
+		if total_remaining > 0:
+			status_text = "差 %d 手听牌，共 %d 张进张" % [shanten, total_remaining]
+		else:
+			status_text = "差 %d 手听牌" % shanten
+
+	var risk_level: String = "medium"
+	var risk_text: String = "风险适中"
+	if action in ["discard", "ready"] and Catalog.valid_value(tile):
+		var opp_ready: bool = false
+		var opp_discarded: bool = false
+		var seen_outside: int = 0
+		for i in players.size():
+			if i == viewer:
+				continue
+			var p: Dictionary = players[i]
+			if bool(p.get("ready", false)):
+				opp_ready = true
+			for d in p.get("discards", []):
+				if str(d.get("value", "")) == tile:
+					opp_discarded = true
+					seen_outside += 1
+			for m in p.get("melds", []):
+				if str(m.get("tile", "")) == tile:
+					seen_outside += 4 if str(m.get("kind", "")).contains("kong") else 3
+		var rank_num: int = int(tile.right(1))
+		var is_middle: bool = rank_num >= 3 and rank_num <= 7
+		if p_dealin >= 0.14 or (opp_ready and not opp_discarded and seen_outside == 0 and is_middle):
+			risk_level = "high"
+			risk_text = "高风险（对手已听/中张生张，易点炮）" if opp_ready else "高风险（生张易点炮）"
+		elif p_dealin >= 0.08 or (opp_ready and not opp_discarded and seen_outside <= 1):
+			risk_level = "medium"
+			risk_text = "中风险（有放铳可能，出牌留意）"
+		elif opp_discarded or seen_outside >= 2 or (p_dealin >= 0.0 and p_dealin < 0.03):
+			risk_level = "low"
+			risk_text = "低风险（桌面熟张，较安全）" if opp_discarded or seen_outside >= 2 else "低风险（较安全）"
+		else:
+			risk_level = "low" if not is_middle else "medium"
+			risk_text = "较低风险（边张相对稳妥）" if not is_middle else "风险适中（中张生张）"
+	elif action in ["pong", "kong", "concealed_kong", "add_kong"]:
+		risk_level = "low"
+		risk_text = "主动进张/拿豆，注意留好退路"
+	elif action == "pass":
+		risk_level = "low"
+		risk_text = "过牌保留手牌灵活度，较稳妥"
+	elif action in ["win", "self_win"]:
+		risk_level = "low"
+		risk_text = "直接胡牌，无风险"
+
+	return {
+		"shanten": shanten,
+		"wait_tiles": wait_tiles,
+		"total_types": total_types,
+		"total_remaining": total_remaining,
+		"status_text": status_text,
+		"risk_level": risk_level,
+		"risk_text": risk_text,
+	}
+
+
+static func analyze_opponents(view: Dictionary) -> Array[String]:
+	var notes: Array[String] = []
+	var players: Array = view.get("players", [])
+	var viewer: int = int(view.get("viewer_seat", 0))
+	if players.size() != 4 or viewer < 0 or viewer >= 4:
+		return notes
+	var rel_names: Array[String] = ["本家", "下家", "对家", "上家"]
+	for offset in range(1, 4):
+		var seat: int = (viewer + offset) % 4
+		var p: Dictionary = players[seat]
+		var rel: String = rel_names[offset]
+		var suit_discards: Dictionary = {"wan": 0, "tiao": 0, "tong": 0}
+		var total_d: int = 0
+		for d in p.get("discards", []):
+			var v: String = str(d.get("value", ""))
+			if Catalog.valid_value(v):
+				var s: String = v.left(-1)
+				suit_discards[s] = int(suit_discards.get(s, 0)) + 1
+				total_d += 1
+		var meld_suits: Dictionary = {}
+		for m in p.get("melds", []):
+			var v: String = str(m.get("tile", ""))
+			if Catalog.valid_value(v):
+				var s: String = v.left(-1)
+				meld_suits[s] = int(meld_suits.get(s, 0)) + 1
+		var want_suits: Array[String] = []
+		if total_d >= 4:
+			for s in Catalog.SUITS:
+				var c: int = int(suit_discards.get(s, 0))
+				if c == 0 or (c == 1 and total_d >= 7):
+					want_suits.append(_suit_cn(s))
+		for s in meld_suits.keys():
+			var cn: String = _suit_cn(str(s))
+			if not want_suits.has(cn):
+				want_suits.append(cn)
+		var is_ready: bool = bool(p.get("ready", false))
+		if is_ready:
+			if not want_suits.is_empty():
+				notes.append("%s已报听，少打%s，留意%s" % [rel, "、".join(want_suits), "、".join(want_suits)])
+			else:
+				notes.append("%s已报听，高危生张慎打" % rel)
+		elif not meld_suits.is_empty():
+			var m_names: Array[String] = []
+			for s in meld_suits.keys():
+				m_names.append(_suit_cn(str(s)))
+			notes.append("%s已有%s碰杠，可能需要%s" % [rel, "、".join(m_names), "、".join(m_names)])
+		elif total_d >= 4 and want_suits.size() == 1:
+			notes.append("%s弃牌未见%s，可能留着做%s" % [rel, want_suits[0], want_suits[0]])
+	if notes.is_empty():
+		notes.append("对手弃牌尚少，暂无明显做牌倾向")
+	return notes

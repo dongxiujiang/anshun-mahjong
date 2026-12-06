@@ -99,6 +99,9 @@ func analyze_round(policy_override: MasterPolicy = null, max_mistakes: int = 3, 
 		if delta_q < min_delta_q:
 			continue
 		var reasons := Teaching.build_reasons(best, chosen)
+		var chosen_detail := Teaching.analyze_option(view, str(chosen.action), str(chosen.tile), float(chosen.p_dealin), chosen.get("meta", {}))
+		var best_detail := Teaching.analyze_option(view, str(best.action), str(best.tile), float(best.p_dealin), best.get("meta", {}))
+		var opponent_notes := Teaching.analyze_opponents(view)
 		mistakes.append({
 			"turn": int(entry.turn),
 			"phase": str(entry.phase),
@@ -110,11 +113,14 @@ func analyze_round(policy_override: MasterPolicy = null, max_mistakes: int = 3, 
 			"chosen_label": Teaching.format_choice_label(str(chosen.action), str(chosen.tile)),
 			"chosen_q": float(chosen.q_points),
 			"chosen_dealin": float(chosen.p_dealin),
+			"chosen_detail": chosen_detail,
 			"best_action": str(best.action),
 			"best_tile": str(best.tile),
 			"best_label": Teaching.format_choice_label(str(best.action), str(best.tile)),
 			"best_q": float(best.q_points),
 			"best_dealin": float(best.p_dealin),
+			"best_detail": best_detail,
+			"opponent_notes": opponent_notes,
 			"delta_q": delta_q,
 			"reasons": reasons,
 		})

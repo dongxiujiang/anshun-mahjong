@@ -60,8 +60,6 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 		var tag_lbl := UI.label("关键手 #%d · 第 %d 手" % [idx + 1, int(item.turn)], 16, Color("#e6cf8d"))
 		tag_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head_row.add_child(tag_lbl)
-		var loss_lbl := UI.label("约少赚 %.1f 分" % float(item.delta_q), 15, Color("#f18c78"))
-		head_row.add_child(loss_lbl)
 
 		var hand_tiles: Array = item.get("hand_tiles", [])
 		var chosen_tile := str(item.get("chosen_tile", ""))
@@ -98,28 +96,93 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 			hand_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			vbox.add_child(hand_lbl)
 
-		var cmp_row := HBoxContainer.new()
-		cmp_row.add_theme_constant_override("separation", 8)
-		vbox.add_child(cmp_row)
-		var chosen_lbl := UI.label("你选：" + str(item.get("chosen_label", "")), 16, UI.INK)
-		chosen_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		cmp_row.add_child(chosen_lbl)
-		if Catalog.valid_value(chosen_tile):
-			cmp_row.add_child(_tile_card(chosen_tile, Vector2(30, 41), Color("#f18c78"), 2))
-		var arrow_lbl := UI.label("▶", 16, Color("#e6cf8d"))
-		arrow_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		cmp_row.add_child(arrow_lbl)
-		var best_lbl := UI.label("更建议：" + str(item.get("best_label", "")), 16, Color("#ffe394"))
-		best_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		cmp_row.add_child(best_lbl)
-		if Catalog.valid_value(best_tile):
-			cmp_row.add_child(_tile_card(best_tile, Vector2(30, 41), Color("#f3d98e"), 2))
+		var chosen_detail: Dictionary = item.get("chosen_detail", {})
+		var best_detail: Dictionary = item.get("best_detail", {})
+		vbox.add_child(_option_block("你选：" + str(item.get("chosen_label", "")), chosen_tile, Color("#f18c78"), chosen_detail))
+		vbox.add_child(_option_block("更建议：" + str(item.get("best_label", "")), best_tile, Color("#f3d98e"), best_detail))
+
+		var opp_notes: Array = item.get("opponent_notes", [])
+		if not opp_notes.is_empty():
+			var opp_lines := PackedStringArray()
+			for n in opp_notes:
+				opp_lines.append(str(n))
+			var opp_lbl := UI.label("对手弃牌分析：" + "；".join(opp_lines), 14, Color("#a9d8ea"))
+			opp_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vbox.add_child(opp_lbl)
 
 		var reasons: PackedStringArray = item.get("reasons", PackedStringArray())
 		if not reasons.is_empty():
-			var reason_lbl := UI.label("原因：" + "；".join(reasons), 15, Color("#b8ded0"))
+			var reason_lbl := UI.label("说明：" + "；".join(reasons), 14, Color("#b8ded0"))
 			reason_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			vbox.add_child(reason_lbl)
+
+
+static func _risk_color(level: String) -> Color:
+	match level:
+		"high": return Color("#f18c78")
+		"medium": return Color("#f0c977")
+		"low": return Color("#89f0bd")
+	return Color("#c7dfd5")
+
+
+static func _option_block(title: String, tile: String, accent: Color, detail: Dictionary) -> PanelContainer:
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UI.card(Color("#0e2b24"), 8, 8, accent * Color(1, 1, 1, 0.55), 1))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	box.add_child(col)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	col.add_child(top)
+	var lbl := UI.label(title, 15, accent)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(lbl)
+	if Catalog.valid_value(tile):
+		top.add_child(_tile_card(tile, Vector2(28, 38), accent, 2))
+	var status_text: String = str(detail.get("status_text", ""))
+	if not status_text.is_empty():
+		var st := UI.label(status_text, 14, UI.INK)
+		st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		top.add_child(st)
+
+	var waits: Array = detail.get("wait_tiles", [])
+	if not waits.is_empty():
+		var w_row := HBoxContainer.new()
+		w_row.add_theme_constant_override("separation", 6)
+		col.add_child(w_row)
+		var shanten: int = int(detail.get("shanten", 1))
+		var w_tag := UI.label("听牌" if shanten == 0 else "主要进张", 13, UI.MUTED)
+		w_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		w_row.add_child(w_tag)
+		var w_flow := HFlowContainer.new()
+		w_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		w_flow.add_theme_constant_override("h_separation", 6)
+		w_flow.add_theme_constant_override("v_separation", 4)
+		w_row.add_child(w_flow)
+		for entry in waits:
+			if not (entry is Dictionary):
+				continue
+			var wt: String = str(entry.get("tile", ""))
+			var rem: int = int(entry.get("remaining", 0))
+			if not Catalog.valid_value(wt):
+				continue
+			var cell := HBoxContainer.new()
+			cell.add_theme_constant_override("separation", 2)
+			cell.add_child(_tile_card(wt, Vector2(22, 30), Color("#cfbd99"), 1))
+			var rem_lbl := UI.label("剩%d" % rem, 12, Color("#89f0bd") if rem >= 3 else (Color("#f0c977") if rem > 0 else Color("#f18c78")))
+			rem_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			cell.add_child(rem_lbl)
+			w_flow.add_child(cell)
+
+	var risk_text: String = str(detail.get("risk_text", ""))
+	if not risk_text.is_empty():
+		var r_lbl := UI.label("风险：" + risk_text, 13, _risk_color(str(detail.get("risk_level", "medium"))))
+		r_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(r_lbl)
+	return box
 
 
 static func _tile_card(value: String, sz: Vector2, border: Color, border_width: int) -> PanelContainer:

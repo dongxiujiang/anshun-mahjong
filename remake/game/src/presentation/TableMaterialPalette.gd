@@ -88,7 +88,7 @@ static func apply_quality(table) -> void:
 		table._key_light.shadow_opacity = 0.36
 		table._key_light.shadow_blur = 1.0 if MotionConfig.clear_priority else 1.35
 		table._key_light.directional_shadow_max_distance = 42.0
-		table._key_light.light_energy = spec.key_energy * (0.94 if detailed else 1.0)
+		table._key_light.light_energy = spec.key_energy * (0.88 if detailed else 1.0)
 		if soft_light:
 			table._key_light.light_energy *= 0.72
 			table._key_light.shadow_opacity = 0.24
@@ -116,7 +116,7 @@ static func apply_quality(table) -> void:
 		table.camera.environment.tonemap_mode = Environment.TONE_MAPPER_ACES if detailed else Environment.TONE_MAPPER_LINEAR
 		# Keep detail exposure balanced and bright enough for crisp tile readability under ACES.
 		table.camera.environment.tonemap_white = 2.2 if detailed else 1.0
-		table.camera.environment.tonemap_exposure = 0.86 if detailed else 1.0
-		table.camera.environment.ambient_light_energy = spec.ambient_energy * (0.95 if detailed else 1.0)
+		table.camera.environment.tonemap_exposure = 0.75 if detailed else 1.0
+		table.camera.environment.ambient_light_energy = spec.ambient_energy * (0.88 if detailed else 1.0)
 		if soft_light:
 			table.camera.environment.ambient_light_energy *= 1.12

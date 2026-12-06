@@ -215,9 +215,19 @@ func _refresh_stage_tiles(stage: Dictionary) -> void:
 	else:
 		var examples: Array = stage.get("examples", [])
 		if not examples.is_empty() and examples[0] is Dictionary:
-			for raw in examples[0].get("tiles", []):
+			var ex0: Dictionary = examples[0]
+			var win_t := str(ex0.get("win_tile", ""))
+			if Catalog.valid_value(win_t) and not picks.has(win_t):
+				picks.append(win_t)
+			for meld in ex0.get("melds", []):
+				if meld is Dictionary:
+					var mt := str(meld.get("tile", ""))
+					if Catalog.valid_value(mt) and not picks.has(mt) and picks.size() < 3:
+						picks.append(mt)
+			var src_tiles: Array = ex0.get("tiles", ex0.get("hand", []))
+			for raw in src_tiles:
 				var v := str(raw)
-				if Catalog.valid_value(v) and picks.size() < 3:
+				if Catalog.valid_value(v) and not picks.has(v) and picks.size() < 3:
 					picks.append(v)
 	for v in picks:
 		var tex := TileArt.face(v)
