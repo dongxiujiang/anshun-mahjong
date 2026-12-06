@@ -222,17 +222,20 @@ func _page(title: String, id: String) -> VBoxContainer:
 	scroll.set_meta("page_id", id)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
+	scroll.scroll_deadzone = 12
 	tabs.add_child(scroll)
 	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_PASS
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_theme_constant_override("margin_left", 4)
 	margin.add_theme_constant_override("margin_right", 4)
-	margin.add_theme_constant_override("margin_top", 6)
-	margin.add_theme_constant_override("margin_bottom", 6)
+	margin.add_theme_constant_override("margin_top", 4)
+	margin.add_theme_constant_override("margin_bottom", 8)
 	scroll.add_child(margin)
 	var page := VBoxContainer.new()
+	page.mouse_filter = Control.MOUSE_FILTER_PASS
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page.add_theme_constant_override("separation", 12)
+	page.add_theme_constant_override("separation", 8 if id == "display" else 12)
 	margin.add_child(page)
 	return page
 
@@ -248,7 +251,7 @@ func _build_scale_row(parent: VBoxContainer, level: int) -> void:
 		var button := UI.button(["标准", "大", "特大"][index], _select_ui_scale.bind(index))
 		button.toggle_mode = true
 		button.button_group = group
-		button.custom_minimum_size.y = 46
+		button.custom_minimum_size.y = 40
 		button.add_theme_font_size_override("font_size", 19)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.set_pressed_no_signal(index == level)
@@ -317,11 +320,13 @@ static func _set_toggle_value(field: CheckButton, value: bool) -> void:
 
 func _section_card(parent: Control, heading: String) -> GridContainer:
 	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UI.card(Color("#0c201be6"), 12, 10, Color("#3e6253"), 1))
+	card.add_theme_stylebox_override("panel", UI.card(Color("#0c201be6"), 12, 8, Color("#3e6253"), 1))
 	parent.add_child(card)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 7)
+	col.mouse_filter = Control.MOUSE_FILTER_PASS
+	col.add_theme_constant_override("separation", 5)
 	card.add_child(col)
 	col.add_child(UI.label(heading, 15, UI.GOLD))
 	var fields := GridContainer.new()

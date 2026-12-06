@@ -30,11 +30,13 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = 12
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.custom_minimum_size = Vector2(560, 260)
 	_body.add_child(scroll)
 
 	var list := VBoxContainer.new()
+	list.mouse_filter = Control.MOUSE_FILTER_PASS
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 10)
 	scroll.add_child(list)
@@ -48,6 +50,7 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 	for idx in mistakes.size():
 		var item: Dictionary = mistakes[idx]
 		var card := PanelContainer.new()
+		card.mouse_filter = Control.MOUSE_FILTER_PASS
 		card.add_theme_stylebox_override("panel", UI.elevated_card(Color("#12362d"), 10, 10, Color("#887040"), 1, 0))
 		list.add_child(card)
 
@@ -98,8 +101,11 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 
 		var chosen_detail: Dictionary = item.get("chosen_detail", {})
 		var best_detail: Dictionary = item.get("best_detail", {})
-		vbox.add_child(_option_block("你选：" + str(item.get("chosen_label", "")), chosen_tile, Color("#f18c78"), chosen_detail))
-		vbox.add_child(_option_block("更建议：" + str(item.get("best_label", "")), best_tile, Color("#f3d98e"), best_detail))
+		var chosen_shanten: int = int(chosen_detail.get("shanten", -99))
+		var best_shanten: int = int(best_detail.get("shanten", -99))
+		var shanten_gain: int = (chosen_shanten - best_shanten) if (chosen_shanten >= 0 and best_shanten >= 0 and chosen_shanten > best_shanten) else 0
+		vbox.add_child(_option_block("你选：" + str(item.get("chosen_label", "")), chosen_tile, Color("#f18c78"), chosen_detail, 0))
+		vbox.add_child(_option_block("更建议：" + str(item.get("best_label", "")), best_tile, Color("#f3d98e"), best_detail, shanten_gain))
 
 		var opp_notes: Array = item.get("opponent_notes", [])
 		if not opp_notes.is_empty():
@@ -111,8 +117,15 @@ func show_mistakes(mistakes: Array, on_close: Callable) -> void:
 			vbox.add_child(opp_lbl)
 
 		var reasons: PackedStringArray = item.get("reasons", PackedStringArray())
-		if not reasons.is_empty():
-			var reason_lbl := UI.label("说明：" + "；".join(reasons), 14, Color("#b8ded0"))
+		var filtered_reasons := PackedStringArray()
+		var has_detail: bool = not str(best_detail.get("status_text", "")).is_empty()
+		for r_raw in reasons:
+			var r_str: String = str(r_raw)
+			if has_detail and (r_str.begins_with("离听牌还差") or r_str.begins_with("再摸 1 张就能听牌") or r_str.begins_with("打完就能听牌") or r_str.begins_with("碰完就能听牌")):
+				continue
+			filtered_reasons.append(r_str)
+		if not filtered_reasons.is_empty():
+			var reason_lbl := UI.label("说明：" + "；".join(filtered_reasons), 14, Color("#b8ded0"))
 			reason_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			vbox.add_child(reason_lbl)
 
@@ -125,14 +138,17 @@ static func _risk_color(level: String) -> Color:
 	return Color("#c7dfd5")
 
 
-static func _option_block(title: String, tile: String, accent: Color, detail: Dictionary) -> PanelContainer:
+static func _option_block(title: String, tile: String, accent: Color, detail: Dictionary, shanten_gain: int = 0) -> PanelContainer:
 	var box := PanelContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
 	box.add_theme_stylebox_override("panel", UI.card(Color("#0e2b24"), 8, 8, accent * Color(1, 1, 1, 0.55), 1))
 	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_PASS
 	col.add_theme_constant_override("separation", 4)
 	box.add_child(col)
 
 	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_PASS
 	top.add_theme_constant_override("separation", 8)
 	col.add_child(top)
 	var lbl := UI.label(title, 15, accent)
@@ -147,6 +163,10 @@ static func _option_block(title: String, tile: String, accent: Color, detail: Di
 		st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		top.add_child(st)
+	if shanten_gain > 0:
+		var gain_lbl := UI.label("快 %d 步进听" % shanten_gain, 13, Color("#89f0bd"))
+		gain_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		top.add_child(gain_lbl)
 
 	var waits: Array = detail.get("wait_tiles", [])
 	if not waits.is_empty():

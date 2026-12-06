@@ -227,7 +227,11 @@ func fit(available: Vector2, keyboard_open: bool) -> void:
 		_close_name_picker()
 	_heading.visible = not typing
 	_gallery.visible = not typing
-	custom_minimum_size = Vector2(minf(available.x, 1060), minf(available.y, 168 if typing else 664))
+	var box_h: float = minf(available.y, 168.0 if typing else 664.0)
+	custom_minimum_size = Vector2(minf(available.x, 1060.0), box_h)
+	offset_transform_enabled = true
+	offset_transform_visual_only = false
+	offset_transform_position = Vector2(0.0, -maxf(0.0, (available.y - box_h) * 0.5 - 24.0)) if typing else Vector2.ZERO
 	for card in _picker._cards:card.custom_minimum_size.y=clampf((available.y-330)/2,100,158)
 
 func show_error(message: String) -> void:

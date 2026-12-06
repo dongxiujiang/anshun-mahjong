@@ -669,6 +669,7 @@ static func build_hud(app) -> void:
 	app._hud.add_child(advice)
 	advice.position = Vector2(6, 76)
 	advice.custom_minimum_size.x = 248
+	advice.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var advice_col := VBoxContainer.new()
 	advice_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	advice_col.add_theme_constant_override("separation", 5)
@@ -696,10 +697,9 @@ static func build_hud(app) -> void:
 	app._teaching_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	app._teaching_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	advice_row.add_child(app._teaching_status)
-	var waits_row := HFlowContainer.new()
+	var waits_row := HBoxContainer.new()
 	waits_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	waits_row.add_theme_constant_override("h_separation", 5)
-	waits_row.add_theme_constant_override("v_separation", 3)
+	waits_row.add_theme_constant_override("separation", 5)
 	waits_row.hide()
 	advice_col.add_child(waits_row)
 	app._teaching_waits_row = waits_row

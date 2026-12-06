@@ -206,7 +206,7 @@ var _teaching_status: Label
 var _teaching_advice: PanelContainer
 var _teaching_tile_card: PanelContainer
 var _teaching_tile_face: TextureRect
-var _teaching_waits_row: HFlowContainer
+var _teaching_waits_row: HBoxContainer
 var _teaching_risk_label: Label
 var _recommended_action := ""
 var _recommended_tile := -1
@@ -2826,8 +2826,8 @@ func _open_round_review() -> void:
 		UI.apply_control_scale(_round_review_panel, UI.scale_factor(_ui_scale_level))
 	_round_review_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	var zoom := UI.scale_factor(_ui_scale_level)
-	var w := clampf(_safe.size.x * 0.72 * zoom, 560.0, _safe.size.x - 28.0)
-	var h := clampf(_safe.size.y * 0.76 * zoom, 340.0, _safe.size.y - 24.0)
+	var w := clampf(_safe.size.x * 0.72 * zoom, 560.0, minf(_safe.size.x * 0.84, _safe.size.x - 40.0))
+	var h := clampf(_safe.size.y * 0.76 * zoom, 340.0, minf(_safe.size.y * 0.84, _safe.size.y - 36.0))
 	_round_review_panel.custom_minimum_size = Vector2(w, h)
 	_round_review_panel.size = Vector2(w, h)
 	_round_review_panel.offset_left = -w * 0.5

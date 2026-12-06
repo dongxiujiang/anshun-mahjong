@@ -144,6 +144,9 @@ func _build_map_view() -> void:
 			box.add_child(bot)
 
 			grid.add_child(card)
+	var bottom_spacer := Control.new()
+	bottom_spacer.custom_minimum_size = Vector2(0, 14)
+	_body.add_child(bottom_spacer)
 
 
 func _select_stage(stage_id: String) -> void:
