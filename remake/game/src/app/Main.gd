@@ -1280,8 +1280,13 @@ func _can_edit_room_settings() -> bool:
 	return not room.is_empty() and seat in range(4) and room.get("owner_player_id", "") == room.seats[seat].player_id
 
 func _sync_room_settings() -> void:
-	if is_instance_valid(_room_settings_panel) and not _view.is_empty():
+	if not is_instance_valid(_room_settings_panel):
+		return
+	if not _view.is_empty():
 		_room_settings_panel.apply_room(_view.room, _can_edit_room_settings())
+	else:
+		var prof := _settings.profile()
+		_room_settings_panel.apply_room({"difficulty": prof.difficulty, "seat_difficulties": prof.seat_difficulties}, true)
 
 
 func _close_settings() -> void:
@@ -1976,7 +1981,9 @@ func _set_teaching_advice(text: String, action: String = "", tile_id: int = -1, 
 	for button in _buttons.get_children():
 		button.recommended = button.action == action and (button.tile_id < 0 or button.tile_id == tile_id)
 	if _teaching_advice.visible:
+		_teaching_advice.reset_size()
 		_queue_hud_layout()
+		_clear_teaching_advice.call_deferred()
 
 
 func _find_tile_value(tile_id: int) -> String:
@@ -2285,11 +2292,13 @@ func _clear_teaching_advice() -> void:
 		return
 	if _identities.size() <= 3 or not is_instance_valid(_identities[3]):
 		return
+	var scale_xy: Vector2 = _teaching_advice.get_parent().get_global_transform_with_canvas().get_scale()
 	var adv_rect := _teaching_advice.get_global_rect()
+	var min_global: Vector2 = _teaching_advice.get_combined_minimum_size() * scale_xy
+	adv_rect.size = adv_rect.size.max(min_global)
 	var left_badge := _identities[3].get_global_rect()
 	if adv_rect.grow(8.0).intersects(left_badge):
 		var safe := _safe.get_global_rect()
-		var scale_xy: Vector2 = _teaching_advice.get_parent().get_global_transform_with_canvas().get_scale()
 		var fit_above_y: float = left_badge.position.y - adv_rect.size.y - 10.0
 		if fit_above_y >= safe.position.y + 56.0:
 			_teaching_advice.offset_transform_position.y += (fit_above_y - adv_rect.position.y) / maxf(0.01, scale_xy.y)
@@ -2340,7 +2349,10 @@ func _clear_action_strip() -> void:
 			best = Rect2(Vector2(left, lane_bottom - strip.size.y * factor), strip.size * factor)
 			if factor == 1.0: break
 	if best_factor > 0.0:
-		_buttons.offset_transform_scale *= best_factor
+		var applied_factor: float = clampf(best_factor, 0.72, 1.0)
+		if applied_factor > best_factor:
+			best = Rect2(Vector2(best.position.x, maxf(safe.position.y + safe.size.y * 0.50, bottom - strip.size.y * applied_factor)), strip.size * applied_factor)
+		_buttons.offset_transform_scale *= applied_factor
 		var actual := _buttons.get_global_rect()
 		if _response_preview.visible: actual = actual.merge(_response_preview.get_global_rect())
 		_buttons.offset_transform_position += (best.position - actual.position) / _hud.get_global_transform().get_scale()
@@ -2900,8 +2912,11 @@ func _back_home(destination: String = "home") -> void:
 	_live_ticket.clear()
 	_set_status("")
 	if was_seated and destination=="home":
-		if _mode=="solo":_mode="online"
+		if _mode in ["solo", "tutorial"]: _mode="online"
 		destination="connect"
+	elif _mode == "tutorial":
+		_mode = "online"
+	_sync_room_settings()
 	_show(destination)
 
 

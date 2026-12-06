@@ -225,8 +225,29 @@ class AdbDriver:
         filename = f"{self.step_no:03d}_{stage}_{safe_slug}.png"
         target = self.out_dir / filename
         if not self.dry_run:
-            res = self.run(["exec-out", "screencap", "-p"], timeout=30)
-            target.write_bytes(res.stdout)
+            saved = False
+            last_err: Optional[Exception] = None
+            for attempt in range(1, 4):
+                try:
+                    res = self.run(["exec-out", "screencap", "-p"], check=False, timeout=30)
+                    if res.returncode == 0 and res.stdout.startswith(b"\x89PNG"):
+                        target.write_bytes(res.stdout)
+                        saved = True
+                        break
+                    # 偶发 exec-out 失败（如 OPPO 切屏/锁屏瞬断）时唤醒并用文件拉取兜底
+                    self.run(["shell", "input", "keyevent", "KEYCODE_WAKEUP"], check=False, timeout=10)
+                    time.sleep(0.5)
+                    cap = self.run(["shell", "screencap", "-p", "/sdcard/_e2e_tmp.png"], check=False, timeout=30)
+                    if cap.returncode == 0:
+                        pull = self.run(["pull", "/sdcard/_e2e_tmp.png", str(target)], check=False, timeout=30)
+                        if pull.returncode == 0 and target.is_file() and target.read_bytes().startswith(b"\x89PNG"):
+                            saved = True
+                            break
+                except Exception as exc:
+                    last_err = exc
+                time.sleep(0.7 * attempt)
+            if not saved:
+                print(f"[WARN] 第 {self.step_no:03d} 步截图重试 3 次仍失败，已跳过本张继续执行 ({last_err or 'screencap failed'})")
         record = {
             "step": self.step_no,
             "time": dt.datetime.now().isoformat(timespec="seconds"),
@@ -492,8 +513,73 @@ def scan_logcat_errors(out_dir: Path) -> List[str]:
     return hits
 
 
+def _apk_sort_key(path: Path) -> Tuple[Tuple[int, ...], int, float]:
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)(?:-b(\d+))?", path.name)
+    ver = (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else (0, 0, 0)
+    build = int(m.group(4)) if (m and m.group(4)) else 0
+    return (ver, build, path.stat().st_mtime)
+
+
+def find_latest_apk(repo_root: Path) -> Optional[Path]:
+    build_dir = repo_root / "build"
+    if not build_dir.is_dir():
+        return None
+    apks = sorted(build_dir.rglob("*.apk"), key=_apk_sort_key, reverse=True)
+    return apks[0] if apks else None
+
+
+def prompt_interactive_menu(args: argparse.Namespace) -> bool:
+    repo_root = Path.cwd()
+    print("========================================================")
+    print("  安顺捉鸡麻将 - Android 真机全流程真人模拟测试工具")
+    print("========================================================")
+    print()
+    print("  [1] 全新卸载重装 APK + 跑完全部 7 个阶段（模拟首次安装）")
+    print("  [2] 不重装 APK，清空应用数据模拟首次启动 + 跑完全部 7 个阶段")
+    print("  [3] 保留现有数据，只跑指定阶段（默认 settings,tutorial,solo）")
+    print("  [0] 退出")
+    print()
+    choice = input("请输入选项 (1/2/3/0) 并回车: ").strip()
+    if choice == "0":
+        return False
+    if choice not in ("1", "2", "3"):
+        print(f"[错误] 无效选项：{choice}")
+        return False
+
+    ts = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    default_out = (repo_root / "build" / f"e2e-walkthrough-{ts}").resolve()
+    custom_out = input(f"\n截图输出目录（直接回车使用默认 {default_out}）: ").strip().strip('"')
+    args.out = custom_out if custom_out else str(default_out)
+
+    if choice == "1":
+        latest = find_latest_apk(repo_root)
+        if latest:
+            print(f"\n已自动找到最新 APK：{latest}")
+            inp = input("直接回车使用该 APK，或拖入其他 APK 路径后回车: ").strip().strip('"')
+            args.apk = inp if inp else str(latest)
+        else:
+            args.apk = input("\n请拖入 APK 文件路径后回车: ").strip().strip('"')
+        args.clean_data = False
+        args.keep_data = False
+        args.stages = "all"
+    elif choice == "2":
+        args.apk = None
+        args.clean_data = True
+        args.keep_data = False
+        args.stages = "all"
+    elif choice == "3":
+        args.apk = None
+        args.clean_data = False
+        args.keep_data = True
+        print("\n可选阶段：install,profile,lobby,settings,tutorial,solo,online")
+        st_inp = input("输入要跑的阶段（逗号分隔，直接回车默认 settings,tutorial,solo）: ").strip()
+        args.stages = st_inp if st_inp else "settings,tutorial,solo"
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="安顺麻将 Android 真机全流程真人模拟与逐步截图脚本")
+    parser.add_argument("--menu", action="store_true", help="进入交互式中文菜单（供 bat 双击启动）")
     parser.add_argument("--apk", help="APK 路径；指定后将先卸载旧包再全新安装")
     parser.add_argument("--clean-data", action="store_true", help="不重装 APK，仅 pm clear 清空数据模拟首次启动")
     parser.add_argument("--keep-data", action="store_true", help="保留现有数据直接继续测试")
@@ -507,6 +593,9 @@ def main() -> int:
     parser.add_argument("--autoplay-seconds", type=int, default=56, help="单机 AI 代打推进等待总秒数（默认 56s）")
     parser.add_argument("--dry-run", action="store_true", help="仅演练输出 ADB 命令，不实际操作手机")
     args = parser.parse_args()
+
+    if args.menu and not prompt_interactive_menu(args):
+        return 0
 
     ts = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = Path(args.out).resolve() if args.out else (Path("build") / f"e2e-walkthrough-{ts}").resolve()
@@ -523,6 +612,7 @@ def main() -> int:
     selected = all_stages if args.stages.strip().lower() == "all" else [s.strip() for s in args.stages.split(",") if s.strip()]
 
     drv.detect_device_and_size()
+    drv.run(["shell", "svc", "power", "stayon", "usb"], check=False)
     drv.start_logcat()
     try:
         if "install" in selected:
@@ -544,10 +634,16 @@ def main() -> int:
         (out_dir / "steps.json").write_text(json.dumps(drv.steps, ensure_ascii=False, indent=2), encoding="utf-8")
         errors = scan_logcat_errors(out_dir)
         generate_html_report(out_dir, drv.steps, errors)
+        report_path = out_dir / "index.html"
         print(f"\n[DONE] 共保存 {len(drv.steps)} 张操作截图 -> {out_dir}")
-        print(f"[DONE] 双击查看总览报告: {out_dir / 'index.html'}")
+        print(f"[DONE] 双击查看总览报告: {report_path}")
         if errors:
             print(f"[WARN] logcat 捕获到 {len(errors)} 条错误日志，请查看 {out_dir / 'logcat.txt'}")
+        if args.menu and report_path.is_file() and hasattr(os, "startfile"):
+            try:
+                os.startfile(str(report_path))
+            except Exception:
+                pass
     return 0
 
 
