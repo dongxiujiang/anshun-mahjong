@@ -11,15 +11,15 @@ const SHELL := Color("#a8dfd1")
 
 static func slip(quality: String, margin: float = 0.0, tint := Color.WHITE) -> StyleBoxTexture:
 	var box := StyleBoxTexture.new()
-	box.texture = INK_SLIP if quality == "soft_smooth" else INLAID_SLIP
+	box.texture = INK_SLIP if quality == "soft_smooth" and margin == 0.0 else INLAID_SLIP
 	box.modulate_color = tint
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		box.set_texture_margin(side, 15)
 		box.set_content_margin(side, margin)
 	return box
 
-static func token(canvas: CanvasItem, quality: String, rect: Rect2, tint: Color) -> void:
-	canvas.draw_texture_rect(PAPER if quality == "soft_smooth" else LACQUER, rect, false, tint)
+static func token(canvas: CanvasItem, quality: String, rect: Rect2, tint: Color, inlaid: bool = false) -> void:
+	canvas.draw_texture_rect(PAPER if quality == "soft_smooth" and not inlaid else LACQUER, rect, false, tint)
 
 # A dry print leaves two travelling strokes. The lacquer finish opens a fan of shell
 # slivers. Both are drawn from event progress and have no simulation or input state.

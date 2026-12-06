@@ -77,17 +77,16 @@ func _run() -> void:
 		"the retained settings page applies the current room's profile restrictions")
 	check(app._table._safe_insets == table_insets, "the settings overlay keeps the live table framing")
 	var panel_id: int = settings.get_instance_id()
-	for quality in ["detail", "soft_smooth", "soft_detail", "smooth"]:
+	for style in ["carved", "legacy", "carved", "legacy"]:
 		var values: Dictionary = app._room_settings_panel.values()
-		values.quality = quality
+		values.tile_back_style = style
 		app._room_settings_panel.saved.emit(values)
 		app._open_settings()
 		var skin: Theme = app._page_panel.theme
-		check(app._room_settings_panel.get_instance_id() == panel_id and app._room_settings_panel.values().quality == quality,
-			"changing quality reuses the controls and shows the saved preset: " + quality)
-		check(skin.get_meta("soft_finish", "") == (quality if quality.begins_with("soft_") else "") and
-			app._page_panel.get_theme_stylebox("panel").shadow_size == (12 if quality.ends_with("detail") else 0),
-			"the retained panel has the selected finish and shadows: " + quality)
+		check(app._room_settings_panel.get_instance_id() == panel_id and app._room_settings_panel.values().tile_back_style == style,
+			"changing the tile back reuses the controls and shows the saved style: " + style)
+		check(skin.get_meta("soft_finish", "") == "soft_smooth" and app._page_panel.get_theme_stylebox("panel").shadow_size == 0,
+			"the retained panel keeps the unified finish and shadow level")
 	app._close_settings()
 	await app._back_home()
 	app._open_profile_from_lobby()

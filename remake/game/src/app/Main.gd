@@ -127,9 +127,6 @@ var _sort_wait_ack := false
 var _sort_decline_prompt := -1
 var _sort_decline_ready := false
 var _restore_scope := {}
-var _auto_quality_done := false
-var _auto_quality_samples: Array[float] = []
-var _auto_quality_timer: Timer
 var _original_fps_cap := Engine.max_fps
 var _fps_cap := 60
 var _smart_fps := true
@@ -276,13 +273,9 @@ func _ready() -> void:
 	_teaching_enabled = _settings.profile().get("teaching_enabled", false)
 	_setup_services()
 	_setup_sound()
-	_apply_quality(_settings.profile().quality)
+	_apply_quality(MotionConfig.DEFAULT_QUALITY)
 	_apply_display_preferences(_settings.profile())
 	get_viewport().gui_focus_changed.connect(_keyboard_focus_changed)
-	_auto_quality_timer = Timer.new()
-	_auto_quality_timer.wait_time = 0.5
-	_auto_quality_timer.timeout.connect(_sample_auto_quality)
-	add_child(_auto_quality_timer)
 	_apply_table_theme(_settings.profile())
 	_backdrop = AppBackdrop.new()
 	add_child(_backdrop)
@@ -370,11 +363,8 @@ func _warm_startup_table() -> void:
 	_board_world.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_table.show_startup_samples()
 	_dice.show()
-	for quality in ["smooth", "detail"]:
-		_apply_quality(quality)
-		_startup_page.update_stage(88.0 if quality == "smooth" else 94.0, "正在准备画面…")
-		for frame in 3: await RenderingServer.frame_post_draw
-	_apply_quality(_settings.profile().quality)
+	_startup_page.update_stage(94.0, "正在准备画面…")
+	for frame in 3: await RenderingServer.frame_post_draw
 	_table.apply_view({})
 	_dice.hide()
 	_board.hide()
@@ -564,35 +554,11 @@ func _update_smart_fps(now: int) -> void:
 		Engine.max_fps = 30
 
 
-func _sample_auto_quality() -> void:
-	if _fps_throttled or _fps_cap <= 30: return
-	_auto_quality_samples.append(float(Engine.get_frames_per_second()))
-	if _auto_quality_samples.size() >= 6:
-		_auto_quality_timer.stop()
-		_evaluate_auto_quality(_auto_quality_samples, OS.has_feature("mobile"))
-		_auto_quality_done = true
-
-
-func _evaluate_auto_quality(samples: Array, is_mobile: bool) -> bool:
-	var profile := _settings.profile()
-	if not is_mobile or samples.is_empty() or profile.quality != "detail" or profile.quality_manual or profile.fps_cap <= 30:
-		return false
-	var total := 0.0
-	for sample in samples:
-		total += float(sample)
-	if total / samples.size() >= 34.0 or not _settings.update({"quality": "smooth"}):
-		return false
-	_apply_quality("smooth")
-	_auto_quality_done = true
-	if is_instance_valid(_ting_overlay):
-		_ting_overlay.show_toast("帧率偏低，已自动切换至流畅画质（可在设置中调回）", 3.0)
-	return true
-
-
 func _apply_table_theme(profile: Dictionary) -> void:
 	TileArt.apply_skin(str(profile.get("tile_skin", "classic")))
 	if is_instance_valid(_table):
-		_table.apply_theme(str(profile.get("table_theme", "jade_classic")), str(profile.get("tile_back", "jade")))
+		_table.apply_theme(str(profile.get("table_theme", "jade_classic")), str(profile.get("tile_back", "jade")),
+			str(profile.get("tile_back_style", "legacy")))
 
 
 func _fit_safe_area(refit_table: bool = true) -> void:
@@ -641,7 +607,7 @@ func _show(screen: String) -> void:
 	if _screen == "settings" and screen != "settings":
 		var saved := _settings.profile()
 		_apply_ui_scale(int(saved.ui_scale))
-		TileArt.apply_skin(str(saved.tile_skin))
+		_apply_table_theme(saved)
 		_apply_display_preferences(saved)
 	_wake_frame_rate()
 	var same_play_table := (_screen == "play" and screen == "settings") or (_screen == "settings" and _before_settings == "play" and screen == "play")
@@ -731,11 +697,6 @@ func _show(screen: String) -> void:
 		_cancel_chicken_reveal()
 	_profile_setup = null
 	_keyboard_focus_changed(get_viewport().gui_get_focus_owner())
-	if is_instance_valid(_auto_quality_timer):
-		_auto_quality_timer.stop()
-		if screen == "play" and OS.has_feature("mobile") and not _auto_quality_done and _settings.profile().quality == "detail" and not _settings.profile().quality_manual and _settings.profile().fps_cap > 30:
-			_auto_quality_samples.clear()
-			_auto_quality_timer.start()
 	if OS.has_feature("mobile"):
 		get_tree().quit_on_go_back = false
 	if is_instance_valid(_directory) and screen != "connect":
@@ -829,7 +790,7 @@ func _show(screen: String) -> void:
 	if screen == "settings":
 		var draft := _room_settings_panel.values()
 		_apply_ui_scale(int(draft.ui_scale))
-		TileArt.apply_skin(str(draft.tile_skin))
+		_apply_table_theme(draft)
 		_apply_performance(draft.fps_cap, draft.smart_fps, draft.clear_priority)
 		_apply_accessibility(draft.haptics, draft.reduce_motion)
 	if _ui_scale_level != 0:
@@ -862,7 +823,7 @@ func _select_menu_frame(screen: String) -> Dictionary:
 		_frame = _transient_frame
 		return {}
 	var profile := _settings.profile()
-	var signature := var_to_bytes([profile.quality if screen == "settings" else profile, _progress.stats if screen == "career" else {}])
+	var signature := var_to_bytes([MotionConfig.current_quality if screen == "settings" else profile, _progress.stats if screen == "career" else {}])
 	var cached: Dictionary = _menu_pages.get(screen, {})
 	if not cached.is_empty():
 		if screen == "settings" and cached.signature != signature:

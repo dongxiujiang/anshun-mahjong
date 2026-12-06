@@ -4,6 +4,7 @@ const UI := preload("res://src/app/AppTheme.gd")
 const AppSettings := preload("res://src/app/AppSettings.gd")
 const VoicePacks := preload("res://src/audio/VoicePacks.gd")
 const TableTheme := preload("res://src/presentation/TableTheme.gd")
+const BACK_ORNAMENT := preload("res://assets/tiles/carved/back-ornament.svg")
 const AiPlayer := preload("res://src/ai/AiPlayer.gd")
 const SUIT_ORDERS := [
 	["wan", "tiao", "tong"], ["wan", "tong", "tiao"], ["tiao", "wan", "tong"],
@@ -17,6 +18,7 @@ signal check_update_requested
 signal table_requested
 signal ui_scale_changed(level: int)
 signal tile_skin_changed(id: String)
+signal tile_back_changed(id: String, style: String)
 signal performance_changed(fps_cap: int, smart_fps: bool, clear_priority: bool)
 signal accessibility_changed(haptics: bool, reduce_motion: bool)
 
@@ -79,7 +81,10 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 
 	var look_fields := _section_card(match_cols, "牌桌外观与辅助")
 	var theme_opt := _option_with_swatch(look_fields, "牌桌主题", "table_theme", TableTheme.table_labels(), TableTheme.TABLE_ORDER, profile.get("table_theme", "jade_classic"), true)
-	_option_with_swatch(look_fields, "牌背样式", "tile_back", TableTheme.tile_back_labels(), TableTheme.TILE_BACK_ORDER, profile.get("tile_back", "jade"), false)
+	var back_style := _option(look_fields, "牌背样式", "tile_back_style", TableTheme.TILE_BACK_STYLES.values(),
+		TableTheme.TILE_BACK_STYLES.keys(), profile.get("tile_back_style", "legacy"))
+	_option_with_swatch(look_fields, "牌背颜色", "tile_back", TableTheme.tile_back_labels(), TableTheme.TILE_BACK_ORDER,
+		profile.get("tile_back", "jade"), false, back_style)
 	_toggle(look_fields, "听牌与同牌提示", "smart_hints", profile.get("smart_hints", true))
 	_toggle(look_fields, "AI出牌参谋", "teaching_enabled", profile.get("teaching_enabled", false))
 
@@ -117,7 +122,7 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	_slider(voice_fields, "麦克风音量", "microphone_gain", profile.microphone_gain)
 	_slider(voice_fields, "听筒音量", "speaker_gain", profile.speaker_gain)
 
-	# 页签 3：显示与关怀（界面缩放、画质帧率与无障碍关怀）
+	# 页签 3：显示与关怀（界面缩放、帧率与无障碍关怀）
 	var display_page := _page("显示与关怀", "display_care")
 	_build_scale_row(display_page, profile.get("ui_scale", 0))
 	var display_cols := HBoxContainer.new()
@@ -129,8 +134,6 @@ func build(profile: Dictionary, can_edit_profile: bool, care_before: Dictionary 
 	var skin := _option(display_fields, "牌面样式", "tile_skin", ["经典", "清晰牌面", "色弱友好"],
 		["classic", "clear", "colorblind"], profile.get("tile_skin", "classic"))
 	skin.item_selected.connect(func(index: int): tile_skin_changed.emit(str(skin.get_item_metadata(index))))
-	var qualities := UI.MotionFX.MotionConfig.QUALITY_LABELS
-	_option(display_fields, "画质", "quality", qualities.values(), qualities.keys(), profile.quality)
 	var fps_option := _option(display_fields, "帧率上限", "fps_cap", [], [], profile.fps_cap)
 	_fill_fps_options(profile.fps_cap)
 	_toggle(display_fields, "智能降帧", "smart_fps", profile.smart_fps)
@@ -558,7 +561,8 @@ func _option(fields: GridContainer, text: String, key: String, labels: Array, op
 	return option
 
 
-func _option_with_swatch(fields: GridContainer, text: String, key: String, labels: Array, option_values: Array, chosen, is_table: bool) -> OptionButton:
+func _option_with_swatch(fields: GridContainer, text: String, key: String, labels: Array, option_values: Array, chosen, is_table: bool,
+		back_style: OptionButton = null) -> OptionButton:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	var option := OptionButton.new()
@@ -585,6 +589,16 @@ func _option_with_swatch(fields: GridContainer, text: String, key: String, label
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chips.add_child(c)
 		chip_nodes.append(c)
+	var ornament: TextureRect
+	if back_style != null:
+		ornament = TextureRect.new()
+		ornament.texture = BACK_ORNAMENT
+		ornament.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ornament.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ornament.modulate = Color(1.0, 1.0, 1.0, 0.70)
+		ornament.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip_nodes[0].add_child(ornament)
+		ornament.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var refresh_swatch := func(idx: int) -> void:
 		var id := str(option.get_item_metadata(maxi(0, idx)))
@@ -595,10 +609,15 @@ func _option_with_swatch(fields: GridContainer, text: String, key: String, label
 			chip_nodes[2].color = data.trim_gold
 		else:
 			var data := TableTheme.tile_back_data(id)
-			chip_nodes[0].color = data.back
+			var style := str(back_style.get_selected_metadata())
+			chip_nodes[0].color = TableTheme.tile_back_color(id, style)
 			chip_nodes[1].color = data.ivory
+			ornament.visible = style == "carved"
+			tile_back_changed.emit(id, style)
 	refresh_swatch.call(option.selected)
 	option.item_selected.connect(refresh_swatch)
+	if back_style != null:
+		back_style.item_selected.connect(func(_idx: int): refresh_swatch.call(option.selected))
 
 	_add_field(fields, text, key, row)
 	_fields[key] = option

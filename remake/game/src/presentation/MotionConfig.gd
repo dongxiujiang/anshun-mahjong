@@ -1,6 +1,7 @@
 extends RefCounted
 
 const QUALITY_LABELS := {"smooth": "流畅", "detail": "精致", "soft_smooth": "柔光·流畅", "soft_detail": "柔光·精致"}
+const DEFAULT_QUALITY := "soft_smooth"
 const FPS_CAPS := [30, 60, 90, 120]
 
 const SPRING_RESPONSE := 0.24

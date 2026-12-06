@@ -1,6 +1,7 @@
 extends RefCounted
 ## The approved existing artwork and its original UVs are shared by the table and settlement icons.
 const ROOT := "res://assets/tiles/classic/"
+const CARVED_ROOT := "res://assets/tiles/carved/"
 const MotionConfig = preload("res://src/presentation/MotionConfig.gd")
 const RESIN = preload("res://src/presentation/TileResin.gdshader")
 const RESIN_SMOOTH = preload("res://src/presentation/TileResinSmooth.gdshader")
@@ -25,6 +26,7 @@ static var _match_highlight_material: ShaderMaterial
 static var _chicken_glow_material: ShaderMaterial
 static var _hint_glow_material: ShaderMaterial
 static var _tile_back_id := "jade"
+static var _back_style := "legacy"
 static var _quality := "detail"
 static var _skin_id := "classic"
 
@@ -87,14 +89,24 @@ static func apply_skin(id: String) -> void:
 	id = id if SKINS.has(id) else "classic"
 	if id == _skin_id: return
 	_load_library()
-	_skin_artwork = load(SKINS[id]) if SKINS.has(id) else _artwork
 	_skin_id = id
-	_artwork_image = null
 	if id in ["colorblind", "clear"] and _flat_engraving == null:
 		# Accessible artwork has a different print position than the original engraved normal map.
 		var normal := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 		normal.fill(Color(0.5, 0.5, 1.0))
 		_flat_engraving = ImageTexture.create_from_image(normal)
+	_apply_artwork()
+
+
+static func _apply_artwork() -> void:
+	if _back_style == "carved":
+		var classic: Texture2D = load(CARVED_ROOT + "crafted-back-classic.png")
+		_hidden_material.set_shader_parameter("artwork", classic)
+		_skin_artwork = classic if _skin_id == "classic" else load(CARVED_ROOT + "crafted-back-" + _skin_id + ".png")
+	else:
+		_hidden_material.set_shader_parameter("artwork", _artwork)
+		_skin_artwork = load(SKINS[_skin_id]) if SKINS.has(_skin_id) else _artwork
+	_artwork_image = null
 	for mat in [_visible_material, _dimmed_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
 		mat.set_shader_parameter("artwork", _skin_artwork)
 		_apply_engraving(mat)
@@ -104,14 +116,19 @@ static func apply_skin(id: String) -> void:
 		_faces_sideways[value].update(_sideways_image(_faces[value]))
 
 
-static func apply_back_theme(id: String) -> void:
+static func apply_back_theme(id: String, style: String = "") -> void:
+	if not style.is_empty() and style != _back_style and Themes.TILE_BACK_STYLES.has(style):
+		_load_library()
+		_back_style = style
+		_apply_artwork()
 	_tile_back_id = id if Themes.TILE_BACKS.has(id) else "jade"
 	if _visible_material == null:
 		return
 	var spec: Dictionary = Themes.tile_back_data(_tile_back_id)
+	var back_color := Themes.tile_back_color(_tile_back_id, _back_style)
 	for mat in [_visible_material, _hidden_material, _dimmed_material, _match_highlight_material, _chicken_glow_material, _hint_glow_material]:
 		if mat != null:
-			mat.set_shader_parameter("green", spec.back)
+			mat.set_shader_parameter("green", back_color)
 			mat.set_shader_parameter("ivory", spec.ivory)
 
 

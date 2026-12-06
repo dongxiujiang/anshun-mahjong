@@ -163,7 +163,7 @@ static func _browser(app, parent: Control) -> RoomBrowser:
 	browser.seat_selected.connect(app._select_room_seat)
 	browser.inspection_requested.connect(app._inspect_endpoint)
 	parent.add_child(browser)
-	browser.apply_quality(app._settings.profile().quality)
+	browser.apply_quality(app.MotionConfig.DEFAULT_QUALITY)
 	return browser
 
 
@@ -528,6 +528,7 @@ static func build_settings(app) -> void:
 	settings_view.check_update_requested.connect(app._open_update_dialog.bind(true))
 	settings_view.ui_scale_changed.connect(app._apply_ui_scale)
 	settings_view.tile_skin_changed.connect(app.TileArt.apply_skin)
+	settings_view.tile_back_changed.connect(app.TileArt.apply_back_theme)
 	settings_view.performance_changed.connect(app._apply_performance)
 	settings_view.accessibility_changed.connect(app._apply_accessibility)
 	app._sync_room_settings()
@@ -543,8 +544,6 @@ static func build_settings(app) -> void:
 	settings_view.table_requested.connect(app._close_settings)
 	settings_view.saved.connect(func(values):
 		var personal: Dictionary = values.duplicate(true)
-		if values.quality != app._settings.profile().quality:
-			personal["quality_manual"] = true
 		if not app._view.is_empty() and app._mode != "tutorial":
 			personal.erase("difficulty")
 			personal.erase("seat_difficulties")
@@ -567,9 +566,7 @@ static func build_settings(app) -> void:
 			if is_instance_valid(app._table):app._table.set_hint_tile(-1)
 			app._set_teaching_advice("")
 		app._apply_sound(app._settings.profile())
-		app._apply_quality(values.quality)
 		app._apply_display_preferences(app._settings.profile())
-		app._apply_table_theme(app._settings.profile())
 		if is_instance_valid(app._client) and not app._view.is_empty() and app._mode != "tutorial":
 			app._client.set_draw_style(values.draw_style)
 			app._client.set_player_profile(values)

@@ -4,7 +4,6 @@ const Room := preload("res://src/session/RoomSession.gd")
 const Catalog := preload("res://src/domain/TileCatalog.gd")
 const VoicePacks := preload("res://src/audio/VoicePacks.gd")
 const TableTheme := preload("res://src/presentation/TableTheme.gd")
-const MotionConfig := preload("res://src/presentation/MotionConfig.gd")
 const AiPlayer := preload("res://src/ai/AiPlayer.gd")
 const CARE_PRESET := {
 	"ui_scale": 2,
@@ -24,6 +23,7 @@ const DEFAULTS := {
 	"smart_hints": true,
 	"table_theme": "jade_classic",
 	"tile_back": "jade",
+	"tile_back_style": "legacy",
 	"music": false,
 	"microphone": false,
 	"voice_enabled": true,
@@ -36,8 +36,6 @@ const DEFAULTS := {
 	"speaker_gain": 0.8,
 	"difficulty": "medium",
 	"seat_difficulties": [[], [], [], []],
-	"quality": "soft_smooth",
-	"quality_manual": false,
 	"directory_url": "",
 	"update_manifest_url": "",
 	"discard_seconds": 10,
@@ -194,7 +192,7 @@ static func _valid(key: String, value) -> bool:
 			return value is Array and value.size() == 3 and Catalog.SUITS.all(func(suit): return value.has(suit))
 		"hand_priority":
 			return value in ["multiple", "pattern"]
-		"novice", "music", "microphone", "voice_enabled", "effects_enabled", "teaching_enabled", "smart_hints", "quality_manual", \
+		"novice", "music", "microphone", "voice_enabled", "effects_enabled", "teaching_enabled", "smart_hints", \
 		"care_mode", "clear_priority", "smart_fps", "haptics", "reduce_motion":
 			return value is bool
 		"ui_scale":
@@ -207,6 +205,8 @@ static func _valid(key: String, value) -> bool:
 			return value is String and TableTheme.TABLE_THEMES.has(value)
 		"tile_back":
 			return value is String and TableTheme.TILE_BACKS.has(value)
+		"tile_back_style":
+			return value is String and TableTheme.TILE_BACK_STYLES.has(value)
 		"music_volume", "voice_volume", "effects_volume", "microphone_gain", "speaker_gain":
 			return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(value)) and value >= 0.0 and value <= 1.0
 		"voice_pack":
@@ -215,8 +215,6 @@ static func _valid(key: String, value) -> bool:
 			return value is String and value in AiPlayer.DIFFICULTIES
 		"seat_difficulties":
 			return AiPlayer.valid_seat_difficulties(value)
-		"quality":
-			return MotionConfig.QUALITY_LABELS.has(value)
 		"directory_url", "update_manifest_url":
 			return value is String and value.length() <= 320
 		"discard_seconds", "response_seconds":

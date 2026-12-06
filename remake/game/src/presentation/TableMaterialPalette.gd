@@ -51,11 +51,11 @@ static func build_lights(table) -> void:
 	table.add_child(table._rim_light)
 
 
-static func apply_theme(table, table_theme_id: String, tile_back_id: String) -> void:
+static func apply_theme(table, table_theme_id: String, tile_back_id: String, back_style: String = "") -> void:
 	table._table_theme_id = table_theme_id if TableTheme.TABLE_THEMES.has(table_theme_id) else "jade_classic"
 	if not tile_back_id.is_empty():
 		table._tile_back_id = tile_back_id if TableTheme.TILE_BACKS.has(tile_back_id) else "jade"
-	TileArt.apply_back_theme(table._tile_back_id)
+	TileArt.apply_back_theme(table._tile_back_id, back_style)
 	var spec: Dictionary = TableTheme.table_data(table._table_theme_id)
 	if table.camera.environment:
 		table.camera.environment.background_color = Color("#102b24")

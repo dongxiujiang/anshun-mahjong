@@ -203,7 +203,7 @@ func _draw() -> void:
 		elif action in ["win", "self_win"]:
 			tint = Color("#ffd673") if quality == "soft_smooth" else Color("#eebc50").lerp(Color("#ffecac"), 0.5 + 0.5 * sin(_pulse))
 		elif action == "pass": tint = Color("#a5aca8")
-		Finish.token(self, quality, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), tint)
+		Finish.token(self, quality, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), tint, true)
 	elif quality == "smooth":
 		draw_circle(center + Vector2(0, 2.0), radius, Color(0, 0, 0, 0.14))
 		draw_circle(center, radius, base)
@@ -239,8 +239,8 @@ func _draw() -> void:
 		draw_string(font, baseline + Vector2(0.8, 1.8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.10, 0.05, 0.02, 0.75))
 		draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.18, 0.09, 0.04, 0.72))
 	var ink := Color("#fff8e3") if not disabled else Color("#bcc3be")
-	if quality == "soft_smooth":
-		ink = Finish.VERMILION if action == "ready" else Finish.INK
+	if not disabled and MotionConfig.is_soft(quality) and action == "ready":
+		ink = Color("#ffda88")
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
 	if icon:
 		# Painted outside the hit shape, so the card does not intercept input.

@@ -288,8 +288,8 @@ func _build_hint_arrow() -> void:
 	_hint_arrow.visible = false
 	add_child(_hint_arrow)
 
-func apply_theme(table_theme_id: String, tile_back_id: String = "") -> void:
-	MaterialPalette.apply_theme(self, table_theme_id, tile_back_id)
+func apply_theme(table_theme_id: String, tile_back_id: String = "", back_style: String = "") -> void:
+	MaterialPalette.apply_theme(self, table_theme_id, tile_back_id, back_style)
 
 func pulse_table_shake(intensity: float = 0.14) -> void:
 	var fx := MotionConfig.section("fx", quality)
@@ -320,7 +320,7 @@ func _ensure_ripple_pool() -> void:
 		add_child(ring)
 		_ripple_pool.append({"mesh": ring, "mat": mat, "tween": null})
 
-func _spawn_landing_ripple(world_pos: Vector3, color: Color = Color("#ffd575"), scale_mult: float = 1.0) -> void:
+func _spawn_landing_ripple(world_pos: Vector3, color: Color = Color("#ffd575"), scale_mult: float = 1.0, chicken: bool = false) -> void:
 	var fx := MotionConfig.section("fx", quality)
 	if not is_visible_in_tree() or not bool(fx.ripple_enabled):
 		return
@@ -342,7 +342,7 @@ func _spawn_landing_ripple(world_pos: Vector3, color: Color = Color("#ffd575"), 
 			_shell_print = PlaneMesh.new()
 			_shell_print.size = Vector2.ONE * 1.18
 		ring.mesh = _shell_print
-		mat.albedo_texture = INK_PRINT if quality == "soft_smooth" else SHELL_PRINT
+		mat.albedo_texture = INK_PRINT if quality == MotionConfig.DEFAULT_QUALITY and not chicken else SHELL_PRINT
 		mat.emission_enabled = false
 		color = Color.WHITE
 	else:
@@ -366,7 +366,7 @@ func _spawn_landing_ripple(world_pos: Vector3, color: Color = Color("#ffd575"), 
 
 func _second_chicken_ripple(pos: Vector3, tween_id: int) -> void:
 	_delayed_ripples.erase(instance_from_id(tween_id))
-	_spawn_landing_ripple(pos, Color("#ffd76a"), 1.85)
+	_spawn_landing_ripple(pos, Color("#ffd76a"), 1.85, true)
 
 func set_match_highlight(tile_value: String) -> void:
 	if _match_highlight_value == tile_value:
@@ -1454,7 +1454,7 @@ func _place(key, value: String, target: Transform3D, zone: String, animate: bool
 		_fly_tile(tween, node, target, tile_spec.discard_duration, tile_spec.chicken_arc_h if zone == "chicken" else tile_spec.discard_arc_h)
 		tween.tween_callback(func():
 			if zone == "chicken":
-				_spawn_landing_ripple(target.origin, Color("#ffb82e"), 1.35)
+				_spawn_landing_ripple(target.origin, Color("#ffb82e"), 1.35, true)
 				var fx := MotionConfig.section("fx", quality)
 				if bool(fx.ripple_enabled) and is_visible_in_tree():
 					var delayed := create_tween()

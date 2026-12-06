@@ -55,7 +55,7 @@ func _run() -> void:
 	_press("设置")
 	var panel = _settings_panel()
 	var defaults: Dictionary = panel.values()
-	check(defaults.quality == "soft_smooth" and defaults.difficulty == "medium", "new player's settings show soft smooth quality and medium bots")
+	check(not defaults.has("quality") and defaults.difficulty == "medium", "new player's settings have medium bots and no quality choice")
 	panel._fields.voice_pack.select(3)
 	_press("个人资料")
 	editor = _app._profile_setup
@@ -97,7 +97,7 @@ func _check_pending_online_restore(path: String) -> void:
 	previous.name = "PreviousProfileClient"
 	root.add_child(previous)
 	var prefs := Settings.new(path)
-	check(prefs.update({"quality": "detail", "difficulty": "low"}), "save alternative quality and bot level")
+	check(prefs.update({"difficulty": "low"}), "save alternative bot level")
 	var profile := prefs.profile()
 	profile.merge({"player_id": prefs.player_id(), "mode": "online", "room_number": number})
 	previous.connect_room("127.0.0.1", authority.local_port, profile)
@@ -108,12 +108,16 @@ func _check_pending_online_restore(path: String) -> void:
 		return
 	var ticket := previous.ticket.duplicate(true)
 	check(prefs.remember_room(ticket), "persist actual online recovery ticket")
+	var legacy := ConfigFile.new()
+	check(legacy.load(path) == OK, "read the saved online profile")
+	legacy.set_value("profile", "quality", "detail")
+	check(legacy.save(path) == OK, "seed retired quality in the saved online profile")
 	previous._reset() # Preserve the original seat for the authenticated recovery scenario.
 	check(await _until(func(): return authority._host._connections.is_empty()), "original client disconnects while online authority stays up")
 	previous.queue_free()
 	multiplayer_poll = false
 	_start(path)
-	check(_app._table.quality == "detail" and _app._settings.profile().difficulty == "low", "restart respects both saved choices")
+	check(_app._table.quality == "soft_smooth" and _app._settings.profile().difficulty == "low", "restart ignores retired quality and retains the bot level")
 	# Directory verification has its own integration suite; use its verified endpoint here.
 	_app._recovery_ticket = ticket.duplicate(true)
 	_app._connect_recovery(ticket, "127.0.0.1", authority.local_port)
