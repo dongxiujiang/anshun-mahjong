@@ -1981,6 +1981,7 @@ func _set_teaching_advice(text: String, action: String = "", tile_id: int = -1, 
 	for button in _buttons.get_children():
 		button.recommended = button.action == action and (button.tile_id < 0 or button.tile_id == tile_id)
 	if _teaching_advice.visible:
+		_teaching_advice.size = Vector2(248.0, 0.0)
 		_teaching_advice.reset_size()
 		_queue_hud_layout()
 		_clear_teaching_advice.call_deferred()
@@ -2163,18 +2164,22 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 		_response_preview.size = Vector2(54, 72) * factor
 		_response_preview.position = Vector2(-64, 13) * factor
 	else:
-		var base_side: float = 86.0 * factor
-		var win_side: float = 98.0 * factor
-		var sep: float = 12.0 * factor
-		extent.y = win_side if buttons.any(func(button): return button.action in ["win", "self_win"]) else base_side
+		var area := capture_hud_item("actions")
+		var width: float = float(area.width) * _safe.size.x
+		var height: float = float(area.height) * _safe.size.y
+		var slots := maxi(4, count)
+		var sep := 10 if count <= 4 else 8
+		var wanted: float = float(area.get("button_scale", 1)) * 90 * _safe.size.y / 692.0 if area.has("button_scale") else 90
+		var diameter := clampf(minf(wanted, minf(height, (width - (slots - 1) * sep) / slots)), 52.0, 120.0)
+		extent.y = maxf(diameter, 70.0) if buttons.any(func(button): return button.action in ["win", "self_win"]) else diameter
 		for button in buttons:
-			var side: float = win_side if button.action in ["win", "self_win"] else base_side
+			var side: float = extent.y if button.action in ["win", "self_win"] else diameter
 			button.custom_minimum_size = Vector2.ONE * side
 			button.size = button.custom_minimum_size
 			button.position = Vector2(extent.x, (extent.y - side) * 0.5)
 			extent.x += side + sep
 		extent.x -= sep
-		_buttons.add_theme_constant_override("separation", int(roundf(sep)))
+		_buttons.add_theme_constant_override("separation", sep)
 	_buttons.offset_right = -8
 	_buttons.offset_left = -8 - extent.x
 	_buttons.offset_bottom = -_safe.size.y * 0.14
@@ -2345,12 +2350,13 @@ func _clear_action_strip() -> void:
 			best = Rect2(Vector2(left, lane_bottom - strip.size.y * factor), strip.size * factor)
 			if factor == 1.0: break
 	var best_found := false
-	var min_top: float = safe.position.y + safe.size.y * 0.40
+	var min_top: float = safe.position.y + safe.size.y * 0.28
 	var right_limit: float = safe.end.x - strip.size.x - 12.0
 	var candidates: Array[float] = [
 		clampf(strip.position.x, safe.position.x + 12.0, right_limit),
 		right_limit,
 		clampf(safe.get_center().x - strip.size.x * 0.5, safe.position.x + 12.0, right_limit),
+		safe.position.x + 12.0,
 	]
 	for left: float in candidates:
 		var cand_y: float = bottom - strip.size.y

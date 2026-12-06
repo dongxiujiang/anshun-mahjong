@@ -693,6 +693,7 @@ static func build_hud(app) -> void:
 	app._teaching_tile_card = advice_card
 	app._teaching_tile_face = advice_face
 	app._teaching_status = UI.label("", 16, UI.INK)
+	app._teaching_status.custom_minimum_size.x = 180
 	app._teaching_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	app._teaching_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	app._teaching_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -704,6 +705,7 @@ static func build_hud(app) -> void:
 	advice_col.add_child(waits_row)
 	app._teaching_waits_row = waits_row
 	var risk_lbl := UI.label("", 13, Color("#a9d8ea"))
+	risk_lbl.custom_minimum_size.x = 224
 	risk_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	risk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	risk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
