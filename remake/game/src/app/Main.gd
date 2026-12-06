@@ -2378,7 +2378,38 @@ func _clear_action_strip() -> void:
 		if best_found:
 			break
 	if not best_found:
-		best = Rect2(Vector2(candidates[0], maxf(min_top, bottom - strip.size.y)), strip.size)
+		if best_factor <= 0.0:
+			var left_edge := safe.position.x + 12.0
+			for step in range(9, 0, -1):
+				var factor := step * 0.1
+				var extent := strip.size * factor
+				var right_edge := safe.end.x - extent.x - 12.0
+				var scaled_candidates: Array[float] = [
+					clampf(strip.end.x - extent.x, left_edge, right_edge), right_edge,
+					clampf(safe.get_center().x - extent.x * 0.5, left_edge, right_edge), left_edge,
+				]
+				for obstacle in obstacles:
+					if obstacle.end.x > left_edge and obstacle.end.x < right_edge:
+						scaled_candidates.append(obstacle.end.x)
+				for left in scaled_candidates:
+					var y := bottom - extent.y
+					while y >= min_top:
+						var candidate := Rect2(Vector2(left, y), extent)
+						var next_y := y
+						for obstacle in obstacles:
+							if candidate.intersects(obstacle):
+								next_y = minf(next_y, obstacle.position.y - extent.y - 4.0)
+						if next_y == y:
+							best = candidate
+							best_factor = factor
+							break
+						y = next_y
+					if best_factor > 0.0: break
+				if best_factor > 0.0: break
+		if best_factor > 0.0:
+			_buttons.offset_transform_scale *= best_factor
+		else:
+			best = Rect2(Vector2(candidates[0], maxf(min_top, bottom - strip.size.y)), strip.size)
 	var actual := _buttons.get_global_rect()
 	if _response_preview.visible: actual = actual.merge(_response_preview.get_global_rect())
 	_buttons.offset_transform_position += (best.position - actual.position) / _hud.get_global_transform().get_scale()
