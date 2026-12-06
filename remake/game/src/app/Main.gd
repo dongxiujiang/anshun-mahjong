@@ -2152,8 +2152,8 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 	var fixed_slots: bool = (_round_projection.get("phase") == "response" or buttons.any(func(button): return button.action == "self_win")) \
 		and buttons.all(func(button): return HudLayout.RESPONSE_SLOTS.has(button.action))
 	var extent := Vector2.ZERO
+	var factor := UI.scale_factor(_ui_scale_level)
 	if fixed_slots:
-		var factor := UI.scale_factor(_ui_scale_level)
 		extent = HudLayout.RESPONSE_SIZE * factor
 		for button in buttons:
 			var slot: Rect2 = HudLayout.RESPONSE_SLOTS[button.action]
@@ -2163,22 +2163,18 @@ func _fit_action_buttons(queue_layout: bool = true) -> void:
 		_response_preview.size = Vector2(54, 72) * factor
 		_response_preview.position = Vector2(-64, 13) * factor
 	else:
-		var area := capture_hud_item("actions")
-		var width: float = float(area.width) * _safe.size.x
-		var height: float = float(area.height) * _safe.size.y
-		var slots := maxi(4, count)
-		var sep := 10 if count <= 4 else 8
-		var wanted: float = float(area.get("button_scale", 1)) * 90 * _safe.size.y / 692.0 if area.has("button_scale") else 90
-		var diameter := clampf(minf(wanted, minf(height, (width - (slots - 1) * sep) / slots)), 52.0, 120.0)
-		extent.y = maxf(diameter, 70.0) if buttons.any(func(button): return button.action in ["win", "self_win"]) else diameter
+		var base_side: float = 86.0 * factor
+		var win_side: float = 98.0 * factor
+		var sep: float = 12.0 * factor
+		extent.y = win_side if buttons.any(func(button): return button.action in ["win", "self_win"]) else base_side
 		for button in buttons:
-			var side: float = extent.y if button.action in ["win", "self_win"] else diameter
+			var side: float = win_side if button.action in ["win", "self_win"] else base_side
 			button.custom_minimum_size = Vector2.ONE * side
 			button.size = button.custom_minimum_size
 			button.position = Vector2(extent.x, (extent.y - side) * 0.5)
 			extent.x += side + sep
 		extent.x -= sep
-		_buttons.add_theme_constant_override("separation", sep)
+		_buttons.add_theme_constant_override("separation", int(roundf(sep)))
 	_buttons.offset_right = -8
 	_buttons.offset_left = -8 - extent.x
 	_buttons.offset_bottom = -_safe.size.y * 0.14
@@ -2348,14 +2344,38 @@ func _clear_action_strip() -> void:
 			best_factor = factor
 			best = Rect2(Vector2(left, lane_bottom - strip.size.y * factor), strip.size * factor)
 			if factor == 1.0: break
-	if best_factor > 0.0:
-		var applied_factor: float = clampf(best_factor, 0.72, 1.0)
-		if applied_factor > best_factor:
-			best = Rect2(Vector2(best.position.x, maxf(safe.position.y + safe.size.y * 0.50, bottom - strip.size.y * applied_factor)), strip.size * applied_factor)
-		_buttons.offset_transform_scale *= applied_factor
-		var actual := _buttons.get_global_rect()
-		if _response_preview.visible: actual = actual.merge(_response_preview.get_global_rect())
-		_buttons.offset_transform_position += (best.position - actual.position) / _hud.get_global_transform().get_scale()
+	var best_found := false
+	var min_top: float = safe.position.y + safe.size.y * 0.40
+	var right_limit: float = safe.end.x - strip.size.x - 12.0
+	var candidates: Array[float] = [
+		clampf(strip.position.x, safe.position.x + 12.0, right_limit),
+		right_limit,
+		clampf(safe.get_center().x - strip.size.x * 0.5, safe.position.x + 12.0, right_limit),
+	]
+	for left: float in candidates:
+		var cand_y: float = bottom - strip.size.y
+		for _step in 8:
+			var cand_rect := Rect2(Vector2(left, cand_y), strip.size)
+			var hit_top := cand_y
+			var collided := false
+			for r in obstacles:
+				if cand_rect.intersects(r):
+					collided = true
+					hit_top = minf(hit_top, r.position.y - strip.size.y - 4.0)
+			if not collided:
+				best = cand_rect
+				best_found = true
+				break
+			if hit_top < min_top:
+				break
+			cand_y = hit_top
+		if best_found:
+			break
+	if not best_found:
+		best = Rect2(Vector2(candidates[0], maxf(min_top, bottom - strip.size.y)), strip.size)
+	var actual := _buttons.get_global_rect()
+	if _response_preview.visible: actual = actual.merge(_response_preview.get_global_rect())
+	_buttons.offset_transform_position += (best.position - actual.position) / _hud.get_global_transform().get_scale()
 
 func _update_restore_button() -> void:
 	if not is_instance_valid(_restore_button): return
