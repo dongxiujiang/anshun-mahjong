@@ -134,7 +134,7 @@ static func explain(view: Dictionary, level: String, decision: Dictionary) -> Di
 	var base_meta: Dictionary = {}
 	var master = Ai.pro_policy() if level == "pro" else Ai.master_policy() if level == "high" else null
 	if master != null and master.loaded:
-		var eval := ProSearch.evaluate(view, master) if (level == "pro" and master.model_version == 2) else master.evaluate(view)
+		var eval := ProSearch.evaluate(view, master) if (level == "pro" and master.model_version in [2, 3]) else master.evaluate(view)
 		var ranked: Array = eval.get("ranked", [])
 		if not ranked.is_empty():
 			var top_q := float(ranked[0].q_points)

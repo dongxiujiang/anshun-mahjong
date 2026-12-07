@@ -7,9 +7,12 @@ const RuleEngine := preload("res://src/anshun/scoring/RuleEngine.gd")
 const Observation := preload("res://src/ai/AiObservation.gd")
 const ValueModel := preload("res://src/ai/AiValueModel.gd")
 const OpponentModel := preload("res://src/ai/AiOpponentModel.gd")
+const CFG := preload("res://src/anshun/scoring/RulesConfig.gd")
 
 const STATE_DIM := 230
-const ACTION_DIM := 36
+const ACTION_DIM_V2 := 36
+const ACTION_DIM_V3 := 44
+const ACTION_DIM := ACTION_DIM_V2
 const TILE_COUNT := 27
 const ACTION_ORDER := [
 	"self_win",
@@ -35,7 +38,11 @@ const ACTION_TYPE_SLOT := {
 }
 
 
-static func extract(view: Dictionary) -> Dictionary:
+static func action_dim(version: int) -> int:
+	return ACTION_DIM_V3 if version == 3 else ACTION_DIM_V2
+
+
+static func extract(view: Dictionary, version: int = 2) -> Dictionary:
 	var observation := Observation.new(view)
 	var seat := observation.viewer_seat
 	if seat < 0 or seat >= observation.players.size():
@@ -45,6 +52,8 @@ static func extract(view: Dictionary) -> Dictionary:
 	var own_hand: Array = own_player.concealed
 	var own_melds: Array = own_player.melds
 	var own_counts := Tiles.hand_to_counts_array(own_hand)
+	var use_v3 := version == 3
+	var feature_dim := action_dim(version)
 
 	var seen := {}
 	var seen_arr := PackedFloat32Array()
@@ -65,6 +74,7 @@ static func extract(view: Dictionary) -> Dictionary:
 	var opp_tenpai_prob := [0.0, 0.0, 0.0, 0.0]
 	var opp_disc_sets := [{}, {}, {}, {}]
 	var opp_profiles := {}
+	var exposed_suits := [[], [], [], []]
 
 	for p in observation.players:
 		var p_seat := int(p.seat)
@@ -91,6 +101,7 @@ static func extract(view: Dictionary) -> Dictionary:
 
 		var ckongs := 0
 		var meld_suits := {"wan": 0, "tiao": 0, "tong": 0}
+		var exposed := [0, 0, 0] if use_v3 and not is_own else []
 		for meld in p.melds:
 			var kind_str := str(meld.get("kind", ""))
 			if bool(meld.get("concealed", false)):
@@ -101,10 +112,14 @@ static func extract(view: Dictionary) -> Dictionary:
 				seen[m_tile] = int(seen.get(m_tile, 0)) + cnt
 				if not is_own:
 					meld_suits[Tiles.suit(m_tile)] = int(meld_suits.get(Tiles.suit(m_tile), 0)) + cnt
+					if use_v3 and not bool(meld.get("concealed", false)):
+						exposed[Tiles.value_index(m_tile) / 9] += 1
 					if Tiles.is_chicken(m_tile):
 						vis_chickens += cnt
 
 		if not is_own:
+			if use_v3:
+				exposed_suits[p_seat] = exposed
 			var is_r := bool(p.ready)
 			if is_r:
 				max_opp_ready = 1.0
@@ -148,10 +163,13 @@ static func extract(view: Dictionary) -> Dictionary:
 			opp_disc_sets[src_seat][resp_tile] = true
 			recent_discard[Tiles.value_index(resp_tile)] = minf(1.0, recent_discard[Tiles.value_index(resp_tile)] + 0.5)
 
+	var unseen := 0
 	for i in TILE_COUNT:
 		var c := mini(4, int(seen.get(Tiles.from_index(i), 0)))
 		seen_int[i] = c
 		seen_arr[i] = float(c) / 4.0
+		if use_v3:
+			unseen += 4 - c
 
 	# Compute threat_safe, safe_vs_all_ready, suji_safe, kabe_safe, wait_danger per tile 0..26
 	var threat_safe := PackedFloat32Array()
@@ -347,6 +365,13 @@ static func extract(view: Dictionary) -> Dictionary:
 	var mult_norm := state[229]
 
 	var candidates: Array = []
+	var sequences := PackedInt32Array()
+	var shape_before := PackedFloat64Array()
+	var shape_after := {}
+	if use_v3:
+		for first in [0, 9, 18]:
+			sequences.append(_sequence_count(own_counts, first))
+			shape_before.append(_shape_score(own_counts, first))
 	for rc in raw_candidates:
 		var action := str(rc.action)
 		var tile := str(rc.tile)
@@ -446,7 +471,7 @@ static func extract(view: Dictionary) -> Dictionary:
 			ron_allowed = 1.0
 
 		var fv := PackedFloat32Array()
-		fv.resize(ACTION_DIM)
+		fv.resize(feature_dim)
 		fv[int(ACTION_TYPE_SLOT.get(action, 6))] = 1.0
 
 		var idx := Tiles.value_index(tile) if tile != "" else -1
@@ -496,6 +521,29 @@ static func extract(view: Dictionary) -> Dictionary:
 		fv[33] = wall_factor * clampf(float(maxi(0, shanten_after)) / 4.0, 0.0, 1.0)
 		fv[34] = kong_rob_risk
 		fv[35] = mult_norm
+		if use_v3 and idx >= 0:
+			var removed := 1 if is_discard_like or action == "add_kong" else 0
+			if action in ["pong", "kong", "concealed_kong"]:
+				removed = 2 if action == "pong" else (3 if action == "kong" else 4)
+			if removed > 0:
+				var suit := idx / 9
+				own_counts[idx] -= removed
+				fv[36] = float(_sequence_count(own_counts, suit * 9) < sequences[suit])
+				own_counts[idx] += removed
+			if is_discard_like:
+				var copies := int(own_counts[idx]) - 1
+				var adjacent := _neighbor_count(own_counts, idx, 1) + _neighbor_count(own_counts, idx, -1)
+				var gap := _neighbor_count(own_counts, idx, 2) + _neighbor_count(own_counts, idx, -2)
+				fv[37] = (1.0 if rank in [1, 9] else (0.8 if rank in [2, 8] else 0.6)) if copies + adjacent + gap == 0 else 0.0
+				fv[38] = float(3 * copies + 2 * adjacent + gap) / 33.0
+				if not shape_after.has(tile):
+					own_counts[idx] -= 1
+					# Only the discarded suit can change relative to other candidates.
+					shape_after[tile] = _shape_score(own_counts, idx / 9 * 9) - shape_before[idx / 9]
+					own_counts[idx] += 1
+				fv[42] = _flush_danger(tile, idx, seen_int[idx], seat, exposed_suits, opp_profiles, opp_disc_sets, opp_tenpai_prob)
+				if live_charge > 0.5:
+					fv[43] = _charge_ev(tile, shanten_after, outs, wall_rem, unseen, seen_int, sum_tp)
 
 		candidates.append({
 			"action": action,
@@ -518,7 +566,126 @@ static func extract(view: Dictionary) -> Dictionary:
 			},
 		})
 
+	if use_v3:
+		_set_discard_relative_features(candidates, shape_after)
 	return {"state": state, "candidates": candidates}
+
+
+static func _sequence_count(counts: Array, first: int) -> int:
+	# Any later sequence that overlaps the leftmost available one can be exchanged for it.
+	var total := 0
+	var previous := 0
+	var older := 0
+	for i in range(first, first + 7):
+		var here := mini(int(counts[i]) - previous - older, mini(int(counts[i + 1]) - previous, int(counts[i + 2])))
+		total += here
+		older = previous
+		previous = here
+	return total
+
+
+static func _neighbor_count(counts: Array, idx: int, offset: int) -> int:
+	var rank := idx % 9 + offset
+	return int(counts[idx + offset]) if rank >= 0 and rank < 9 else 0
+
+
+static func _shape_score(counts: Array, first: int) -> float:
+	var score := 0.0
+	for idx in range(first, first + 9):
+		if int(counts[idx]) == 0:
+			continue
+		var adjacent := _neighbor_count(counts, idx, 1)
+		var gap := _neighbor_count(counts, idx, 2)
+		var rank := idx % 9
+		if adjacent > 0:
+			score += 0.5 if rank in [0, 7] else 1.0
+		if gap > 0:
+			score += 0.4
+		if int(counts[idx]) > 1:
+			score += 0.25 * (int(counts[idx]) / 2)
+		var links := int(adjacent > 0) + int(gap > 0) + int(_neighbor_count(counts, idx, -1) > 0) + int(_neighbor_count(counts, idx, -2) > 0)
+		score += 0.25 * maxi(0, links - 1)
+		if links == 0 and int(counts[idx]) == 1:
+			score -= 0.5
+	return score
+
+
+static func _set_discard_relative_features(candidates: Array, shape_after: Dictionary) -> void:
+	var groups := {}
+	for action in ["discard", "ready"]:
+		for c in candidates:
+			if c.action != action or not shape_after.has(c.tile):
+				continue
+			var s: int = c.meta.shanten_after
+			var outs: int = c.meta.outs
+			if not groups.has(s):
+				groups[s] = [outs, outs, 0.0, 0]
+			var group: Array = groups[s]
+			group[0] = mini(group[0], outs)
+			group[1] = maxi(group[1], outs)
+			group[2] += shape_after[c.tile]
+			group[3] += 1
+		if not groups.is_empty():
+			break
+	if groups.is_empty():
+		return
+	var best: int = groups.keys().min()
+	for i in candidates.size():
+		var c: Dictionary = candidates[i]
+		if c.action not in ["discard", "ready"] or not shape_after.has(c.tile):
+			continue
+		var fv: PackedFloat32Array = c.features
+		var s: int = c.meta.shanten_after
+		fv[39] = -0.5 if s > best else 0.0
+		fv[40] = float(s > best)
+		if groups.has(s):
+			var group: Array = groups[s]
+			if s == best:
+				fv[39] = clampf(float(c.meta.outs - group[0]) / maxf(1.0, group[1] - group[0]), 0.0, 1.0)
+			fv[41] = clampf((float(shape_after[c.tile]) - group[2] / group[3]) / 3.0, -1.0, 1.0)
+		candidates[i].features = fv
+
+
+static func _flush_danger(tile: String, idx: int, visible: int, seat: int, suits: Array, profiles: Dictionary, discards: Array, tenpai: Array) -> float:
+	var danger := 0.0
+	var suit := idx / 9
+	for offset in range(1, 4):
+		var other := (seat + offset) % 4
+		var exposed: Array = suits[other]
+		var n := int(exposed[0]) + int(exposed[1]) + int(exposed[2])
+		var profile: Array = profiles[other]
+		if n < 2 and profile[0] == 0.0:
+			continue
+		var concentration := float(exposed[suit]) / maxf(1.0, n)
+		var void_discards := clampf(1.0 - 3.0 * float(profile[4 + suit]), 0.0, 1.0) * minf(1.0, 3.0 * profile[3])
+		var flush := 0.6 * concentration * concentration + 0.25 * void_discards
+		var pung := (0.15 if n == 2 else (0.30 if n >= 3 else 0.0)) * clampf((4.0 - visible) / 2.0, 0.0, 1.0)
+		var live_wait := 0.45 + 0.55 * clampf((4.0 - visible) / 3.0, 0.0, 1.0)
+		# A prior discard is evidence of safety, not a permanent restriction on ron.
+		var safety := 0.15 if discards[other].has(tile) else 1.0
+		danger = maxf(danger, float(tenpai[other]) * (flush * live_wait + pung) * safety)
+	return clampf(danger, 0.0, 1.0)
+
+
+static func _charge_ev(tile: String, shanten: int, outs: int, wall: float, unseen: int, seen: PackedInt32Array, opp_called: float) -> float:
+	var draws := ceili(wall / 4.0)
+	var p_called := 1.0 if shanten <= 0 else 0.0
+	if shanten > 0 and draws >= shanten and outs > 0:
+		# Binomial tail for at least shanten improvements using the current public outs.
+		var p := clampf(float(outs) / maxf(1.0, unseen), 0.0, 0.95)
+		var mass := pow(1.0 - p, draws)
+		p_called = 1.0 - mass
+		for k in range(1, shanten):
+			mass *= (draws - k + 1) * p / (k * (1.0 - p))
+			p_called -= mass
+	var p_draw := pow(1.0 - 0.08 * opp_called, draws)
+	var flip_outs := 0
+	for related in Tiles.flip_related(tile):
+		flip_outs += 4 - seen[Tiles.value_index(related)]
+	var flip_factor := 1.0 + float(flip_outs) / maxf(1.0, unseen) * (CFG.SCORE_FLIP_DOUBLE - 1.0)
+	var gain := CFG.SCORE_CHARGE_CHICKEN * (p_draw * (3.0 - opp_called) + (1.0 - p_draw) * 3.0 * flip_factor)
+	var loss := CFG.SCORE_CHARGE_CHICKEN * opp_called * (p_draw + (1.0 - p_draw) * flip_factor)
+	return clampf((p_called * gain - (1.0 - p_called) * loss) / (3.0 * CFG.SCORE_CHARGE_CHICKEN * CFG.SCORE_FLIP_DOUBLE), -1.0, 1.0)
 
 
 static func _count_own_chickens(own_player: Dictionary, own_hand: Array, own_melds: Array) -> int:

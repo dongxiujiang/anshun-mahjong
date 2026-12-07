@@ -46,7 +46,7 @@ func load_binary(path: String) -> bool:
 	if raw.slice(0, 4).get_string_from_ascii() != MAGIC:
 		return false
 	var version := int(raw.decode_u32(4))
-	if version not in [1, 2]:
+	if version not in [1, 2, 3]:
 		return false
 	var g := int(raw.decode_u32(8))
 	var a := int(raw.decode_u32(12))
@@ -54,10 +54,12 @@ func load_binary(path: String) -> bool:
 	var u := int(raw.decode_u32(20))
 	var d := int(raw.decode_u32(24))
 	var want_g := Features.STATE_DIM if version == 1 else ProFeatures.STATE_DIM
-	var want_a := Features.ACTION_DIM if version == 1 else ProFeatures.ACTION_DIM
+	var want_a := Features.ACTION_DIM if version == 1 else ProFeatures.action_dim(version)
 	if g != want_g or a != want_a or h <= 0 or u <= 0 or d <= 0:
 		return false
-	var extra_res := (h * h + h) if version == 2 else 0
+	if version == 3 and (h != 192 or u != 96 or d != 48):
+		return false
+	var extra_res := (h * h + h) if version in [2, 3] else 0
 	var expected_floats := h * g + h + h * h + h + extra_res + h + 1 + u * h + u * a + u + d * u + d + 4 * d + 4
 	if raw.size() != HEADER_BYTES + expected_floats * 4:
 		return false
@@ -75,7 +77,7 @@ func load_binary(path: String) -> bool:
 	b_in = floats.slice(off, off + h); off += h
 	w_res = floats.slice(off, off + h * h); off += h * h
 	b_res = floats.slice(off, off + h); off += h
-	if version == 2:
+	if version in [2, 3]:
 		w_res2 = floats.slice(off, off + h * h); off += h * h
 		b_res2 = floats.slice(off, off + h); off += h
 	else:
@@ -97,7 +99,7 @@ func load_binary(path: String) -> bool:
 func evaluate(view: Dictionary) -> Dictionary:
 	if not loaded:
 		return {}
-	var ext: Dictionary = ProFeatures.extract(view) if model_version == 2 else Features.extract(view)
+	var ext: Dictionary = ProFeatures.extract(view, model_version) if model_version in [2, 3] else Features.extract(view)
 	var state: PackedFloat32Array = ext.state
 	var candidates: Array = ext.candidates
 	if state.size() != state_dim or candidates.is_empty():
@@ -129,7 +131,7 @@ func evaluate(view: Dictionary) -> Dictionary:
 			acc += w_res[base + col] * h0[col]
 		h_state[row] = h0[row] + _silu(acc)
 
-	if model_version == 2:
+	if model_version in [2, 3]:
 		var h_next := PackedFloat32Array()
 		h_next.resize(h)
 		for row in h:

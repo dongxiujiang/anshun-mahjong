@@ -162,6 +162,9 @@ static func refine(view: Dictionary, neural_eval: Dictionary, cfg: Dictionary = 
 		"tenpai_cache": {},
 	}
 
+	var threats := _discard_threats(obs, seat, wall_rem, tile_vals) if str(view.get("phase", "")) == "turn" else []
+	ctx["discard_threats"] = threats
+
 	var max_logit := float(ranked_in[0].logit)
 	var base_pts := PackedFloat64Array()
 	var scores := PackedFloat64Array()
@@ -196,6 +199,9 @@ static func refine(view: Dictionary, neural_eval: Dictionary, cfg: Dictionary = 
 		var t_evs := PackedFloat64Array()
 		t_evs.resize(tenpai_indices.size())
 		var t_sum := 0.0
+		var t_risks := PackedFloat64Array()
+		t_risks.resize(tenpai_indices.size())
+		var late_risk := w_risk * 1.5 if wall_rem <= 24 and not threats.is_empty() else 0.0
 		for ti in tenpai_indices.size():
 			var idx: int = tenpai_indices[ti]
 			var item: Dictionary = ranked_in[idx]
@@ -204,15 +210,22 @@ static func refine(view: Dictionary, neural_eval: Dictionary, cfg: Dictionary = 
 			after.erase(str(item.tile))
 			var declared := (str(item.action) == "ready") or bool(own_player.ready)
 			var ev := _tenpai_ev(after, own_melds, declared, ctx)
-			ev -= w_risk * _discard_risk_cost(item, meta, ctx)
+			t_risks[ti] = _discard_risk_cost(item, meta, ctx)
+			ev -= w_risk * t_risks[ti]
 			if bool(meta.get("live_charge", false)):
 				ev -= 5.0 * mult
 			t_evs[ti] = ev
 			t_sum += ev
 		var mean_t := t_sum / float(tenpai_indices.size())
+		var leading_risk := t_risks[0]
 		for ti in tenpai_indices.size():
 			var idx: int = tenpai_indices[ti]
 			scores[idx] += w_tenpai * clampf(t_evs[ti] - mean_t, -6.0, 6.0)
+			if late_risk > 0.0 and leading_risk >= 3.0 * mult and t_risks[ti] <= 0.60 * leading_risk:
+				var head := tenpai_indices[0]
+				var allowed_loss := 3 if wall_rem <= 8 else 2
+				if int(ranked_in[idx].meta.outs) + allowed_loss >= int(ranked_in[head].meta.outs):
+					scores[idx] += late_risk * minf(6.0 * mult, leading_risk - t_risks[ti])
 
 	# Group 2: Exact 2-Ply 1-shanten centered residual strictly within dist == 1 (only when no tenpai exists)
 	if w_s1 > 0.0 and not any_tenpai and s1_indices.size() >= 2:
@@ -268,6 +281,9 @@ static func refine(view: Dictionary, neural_eval: Dictionary, cfg: Dictionary = 
 			if act == "discard" and dist >= 1 and bool(meta.get("live_charge", false)):
 				scores[i] -= w_guard * 3.0 * mult
 
+	if str(view.get("phase", "")) == "turn" and not any_opp_ready and max_opp_melds < 3.0 and (wall_rem > 24 or max_opp_melds < 2.0):
+		_guard_discards(ranked_in, scores, own_hand, own_melds, wall_rem)
+
 	var ranked_out: Array = []
 	ranked_out.resize(ranked_in.size())
 	for i in ranked_in.size():
@@ -297,6 +313,105 @@ static func refine(view: Dictionary, neural_eval: Dictionary, cfg: Dictionary = 
 	var out := neural_eval.duplicate(false)
 	out["ranked"] = ranked_out
 	return out
+
+
+static func _guard_discards(ranked: Array, scores: PackedFloat64Array, hand: Array, melds: Array, wall: int) -> void:
+	var min_dist := 8
+	var discards: Array[int] = []
+	for i in ranked.size():
+		if str(ranked[i].action) == "discard":
+			discards.append(i)
+			min_dist = mini(min_dist, int(ranked[i].meta.shanten_after))
+	if discards.size() < 2:
+		return
+
+	var counts := Tiles.hand_to_counts_array(hand)
+	var pairs := 0
+	var suit_counts := [0, 0, 0]
+	var sequences := [0, 0, 0]
+	var has_isolated := false
+	for i in counts.size():
+		pairs += counts[i] / 2
+		suit_counts[i / 9] += counts[i]
+		if counts[i] == 1:
+			counts[i] = 0
+			has_isolated = has_isolated or not _tile_could_connect(counts, i)
+			counts[i] = 1
+	for meld in melds:
+		var tile := Tiles.value_index(str(meld.tile))
+		if tile >= 0:
+			suit_counts[tile / 9] += 3
+	var ordinary := (pairs < 5 or not melds.is_empty()) and int(suit_counts.max()) < 9
+	if min_dist >= 2 or (min_dist == 1 and ordinary and has_isolated):
+		for suit in 3:
+			sequences[suit] = _sequence_count(counts, suit * 9, suit * 9 + 7)
+
+		var keep: Array[int] = []
+		for i in discards:
+			if int(ranked[i].meta.shanten_after) != min_dist:
+				continue
+			var tile := Tiles.value_index(str(ranked[i].tile))
+			var suit: int = tile / 9
+			counts[tile] -= 1
+			if _sequence_count(counts, suit * 9, suit * 9 + 7) == int(sequences[suit]):
+				keep.append(i)
+			counts[tile] += 1
+
+		for i in discards:
+			var item: Dictionary = ranked[i]
+			if int(item.meta.shanten_after) != min_dist:
+				continue
+			var loses_sequence := not i in keep
+			var live_charge := min_dist >= 2 and bool(item.meta.live_charge)
+			if not live_charge and not (ordinary and has_isolated and loses_sequence):
+				continue
+			var best_keep := -INF
+			for j in keep:
+				if i == j:
+					continue
+				var alt: Dictionary = ranked[j]
+				var outs_diff := int(alt.meta.outs) - int(item.meta.outs)
+				if live_charge and (loses_sequence or (outs_diff >= 5 and float(outs_diff) >= 0.15 * int(alt.meta.outs))):
+					best_keep = maxf(best_keep, scores[j])
+				if not (ordinary and has_isolated and loses_sequence):
+					continue
+				var logit_gap := float(item.logit) - float(alt.logit)
+				var tile := Tiles.value_index(str(alt.tile))
+				var rank := tile % 9
+				counts[tile] -= 1
+				var lone: bool = counts[tile] == 0 and not _tile_could_connect(counts, tile)
+				counts[tile] += 1
+				var terminal_exception := wall >= 40 and lone and rank in [0, 8] and outs_diff == -1 and logit_gap <= 8.0
+				var extra_risk := float(alt.get("p_dealin", 0.0)) - float(item.get("p_dealin", 0.0))
+				var protects_one_away := min_dist == 1 and lone and rank in [0, 1, 7, 8] and outs_diff >= 0 and extra_risk <= 0.05
+				if protects_one_away or (min_dist >= 2 and (outs_diff >= 0 or logit_gap <= 1.0 or terminal_exception)):
+					best_keep = maxf(best_keep, scores[j])
+			if best_keep > -INF:
+				scores[i] = minf(scores[i], best_keep - 0.001)
+
+	# Apply the distance guard after sequence demotions.
+	var best_progress := -INF
+	for i in discards:
+		if int(ranked[i].meta.shanten_after) == min_dist:
+			best_progress = maxf(best_progress, scores[i])
+	for i in discards:
+		if int(ranked[i].meta.shanten_after) > min_dist:
+			scores[i] = minf(scores[i], best_progress - 0.001)
+
+
+static func _sequence_count(counts: PackedInt32Array, first: int, end: int) -> int:
+	var best := 0
+	for i in range(first, end):
+		if counts[i] == 0 or counts[i + 1] == 0 or counts[i + 2] == 0:
+			continue
+		counts[i] -= 1
+		counts[i + 1] -= 1
+		counts[i + 2] -= 1
+		best = maxi(best, 1 + _sequence_count(counts, i, end))
+		counts[i] += 1
+		counts[i + 1] += 1
+		counts[i + 2] += 1
+	return best
 
 
 static func _fast_chicken_per_payer(hand13: Array, melds: Array, ctx: Dictionary) -> float:
@@ -472,6 +587,56 @@ static func _effective_dealin_p(item: Dictionary, meta: Dictionary, fv: PackedFl
 	return eff_p
 
 
+static func _discard_threats(obs: Observation, seat: int, wall: int, tile_vals: Dictionary) -> Array:
+	var threats := []
+	for p in obs.players:
+		if int(p.seat) == seat:
+			continue
+		var exposed := 0
+		var suits := [0, 0, 0]
+		for meld in p.melds:
+			if bool(meld.concealed):
+				continue
+			exposed += 1
+			var tile := Tiles.value_index(str(meld.tile))
+			if tile >= 0:
+				suits[tile / 9] += 1
+		if not bool(p.ready) and exposed < 3 and (wall > 24 or exposed < 2):
+			continue
+		var tenpai_p := 1.0 if bool(p.ready) or exposed == 4 else minf(0.85, 0.025 + 0.026 * int(p.discard_count) + 0.11 * exposed)
+		var value := 16.0 + (18.0 if bool(p.ready) else 0.0) + 3.0 * exposed
+		value += _meld_chick_value(p.melds, tile_vals) + ValueModel.kong_base(p.melds, seat)
+		for tile in p.discards:
+			if Tiles.is_chicken(tile):
+				value += float(tile_vals.get(tile, 0.0))
+		var suit := -1
+		if exposed >= 2 and int(suits.max()) == exposed:
+			suit = suits.find(exposed)
+			value += CFG.SCORE_FLUSH * 0.35
+		threats.append({"discards": p.discards, "p": tenpai_p, "loss": value, "suit": suit})
+	return threats
+
+
+static func _threat_risk(item: Dictionary, meta: Dictionary, fv: PackedFloat32Array, threats: Array) -> float:
+	var tile := str(item.tile)
+	var index := Tiles.value_index(tile)
+	var seen := int(meta.get("seen_count", 0))
+	var rank := index % 9 + 1
+	var visibility := [1.0, 1.0, 0.68, 0.25, 0.18]
+	var shape := 1.0 if rank in [3, 4, 5, 6, 7] else 0.65
+	var kabe := float(fv[27]) if fv.size() > 27 else 0.0
+	var cost := 0.0
+	for threat in threats:
+		var suji := 0
+		for d in [-3, 3]:
+			if rank + d in range(1, 10) and Tiles.from_index(index + d) in threat.discards:
+				suji += 1
+		var safety := 0.15 if tile in threat.discards else (1.0 - 0.16 * suji) * (1.0 - 0.30 * kabe)
+		var flush := 1.25 if index / 9 == int(threat.suit) else (0.65 if int(threat.suit) >= 0 else 1.0)
+		cost += float(threat.p) * float(threat.loss) * 0.10 * shape * visibility[clampi(seen, 0, 4)] * safety * flush
+	return cost
+
+
 static func _discard_risk_cost(item: Dictionary, meta: Dictionary, ctx: Dictionary) -> float:
 	var fv: PackedFloat32Array = item.get("features", PackedFloat32Array())
 	var eff_p := _effective_dealin_p(item, meta, fv, ctx)
@@ -480,6 +645,10 @@ static func _discard_risk_cost(item: Dictionary, meta: Dictionary, ctx: Dictiona
 		+ 18.0 * (1.0 if bool(ctx.any_opp_ready) else 0.0)
 		+ ((20.0 + 4.0 * float(ctx.own_chicks)) if bool(ctx.is_post_kong_turn) else 0.0)
 	) * float(ctx.mult)
+	var threats: Array = ctx.discard_threats
+	if not threats.is_empty() and float(item.get("p_dealin", 0.0)) >= 0.20:
+		var modeled := _threat_risk(item, meta, fv, threats) * float(ctx.mult)
+		return maxf(eff_p * loss_size, modeled)
 	return eff_p * loss_size
 
 

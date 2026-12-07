@@ -12,6 +12,7 @@ const Observation := preload("res://src/ai/AiObservation.gd")
 const MasterFeatures := preload("res://src/ai/MasterFeatures.gd")
 const ProFeatures := preload("res://src/ai/ProFeatures.gd")
 const MasterPolicy := preload("res://src/ai/MasterPolicy.gd")
+const ProSearch := preload("res://src/ai/ProSearch.gd")
 
 var _policy_cache := {} # key: path -> {"mtime": int, "pol": MasterPolicy}
 
@@ -90,17 +91,23 @@ func _run_batch(job: Dictionary) -> Dictionary:
 	var explore_roles: Array = job.get("explore_roles", ["master", "pro"])
 	var temperature := float(job.get("temperature", 1.0))
 	var feature_version := int(job.get("feature_version", 1))
+	var search_roles: Array = job.get("pro_search_roles", [])
+	var search_cfg: Dictionary = job.get("pro_search_cfg", {})
+	for role in search_roles:
+		if not loaded_models.has(role) or loaded_models[role].model_version not in [2, 3] or (explore and explore_roles.has(role)):
+			printerr("ERROR: ProSearch roles require a v2 or v3 model and deterministic decisions")
+			return {}
 
 	var games_out := []
 	for d in deals:
-		var res := _play_one(d, loaded_models, collect, record_roles, explore, explore_roles, temperature, feature_version)
+		var res := _play_one(d, loaded_models, collect, record_roles, explore, explore_roles, temperature, feature_version, search_roles, search_cfg)
 		if res.is_empty():
 			return {}
 		games_out.append(res)
 	return {"games": games_out}
 
 
-func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, record_roles: Array, explore: bool, explore_roles: Array, temperature: float, feature_version: int) -> Dictionary:
+func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, record_roles: Array, explore: bool, explore_roles: Array, temperature: float, feature_version: int, search_roles: Array, search_cfg: Dictionary) -> Dictionary:
 	var wall_seed := int(deal_spec.get("wall_seed", 1))
 	var dealer := int(deal_spec.get("dealer", 0))
 	var roles: Array = deal_spec.get("roles", ["medium", "medium", "medium", "medium"])
@@ -127,7 +134,7 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 		if Round.Rules.is_tenpai(hand_vals, []):
 			ready_turns[s] = 0
 
-	var last_action_sample_idx := [-1, -1, -1, -1]
+	var last_discard_sample_idx := [-1, -1, -1, -1]
 
 	for _step in 420:
 		if game.phase == "settled":
@@ -138,7 +145,7 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 			var dealt_in_flags := [0, 0, 0, 0]
 			if deal_in_seat in range(4):
 				dealt_in_flags[deal_in_seat] = 1
-				var lidx: int = last_action_sample_idx[deal_in_seat]
+				var lidx: int = last_discard_sample_idx[deal_in_seat]
 				if lidx >= 0 and lidx < samples_by_seat[deal_in_seat].size():
 					samples_by_seat[deal_in_seat][lidx]["direct_dealin"] = 1
 			var win_flags := [0, 0, 0, 0]
@@ -160,6 +167,8 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 				out["pair_id"] = deal_spec["pair_id"]
 			if deal_spec.has("pair_arm"):
 				out["pair_arm"] = deal_spec["pair_arm"]
+			if deal_spec.has("rng_seed"):
+				out["rng_seed"] = rng_seed
 			if collect:
 				out["samples"] = samples_by_seat
 			return out
@@ -177,9 +186,12 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 			var view := game.snapshot_for(seat)
 			var role := str(roles[seat])
 			var need_record := collect and (record_roles.is_empty() or record_roles.has(role))
-			var pick := _choose(role, view, game, loaded_models, rngs[seat], explore, explore_roles, temperature)
+			var pick := _choose(role, view, game, loaded_models, rngs[seat], explore, explore_roles, temperature, search_roles, search_cfg)
 			if pick.is_empty():
 				return {}
+			var is_discard := str(pick.action) in ["discard", "ready"]
+			if is_discard:
+				last_discard_sample_idx[seat] = -1
 
 			if need_record:
 				var eval_res: Dictionary = pick.get("eval", {})
@@ -192,12 +204,12 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 					state_vec = eval_res.state
 					cand_list = eval_res.candidates
 				else:
-					var ext: Dictionary = ProFeatures.extract(view) if feature_version == 2 else MasterFeatures.extract(view)
+					var ext: Dictionary = ProFeatures.extract(view, feature_version) if feature_version in [2, 3] else MasterFeatures.extract(view)
 					state_vec = ext.state
 					cand_list = ext.candidates
 
-				var act_dim := ProFeatures.ACTION_DIM if feature_version == 2 else MasterFeatures.ACTION_DIM
-				if cand_list.size() >= 2 and str(pick.action) not in ["win", "self_win"]:
+				var act_dim := ProFeatures.action_dim(feature_version) if feature_version in [2, 3] else MasterFeatures.ACTION_DIM
+				if (cand_list.size() >= 2 or (feature_version in [2, 3] and is_discard)) and str(pick.action) not in ["win", "self_win"]:
 					var picked_val := ""
 					var pid := int(pick.get("tile_id", -1))
 					if pid >= 0:
@@ -239,11 +251,11 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 									if int(item.candidate_index) == chosen_idx:
 										chosen_w = w
 								if total_w > 0.0:
-									old_logp = log(maxf(1e-8, chosen_w / total_w))
+									old_logp = log(maxf(1e-30, chosen_w / total_w))
 							else:
 								for item in ranked_items:
 									if int(item.candidate_index) == chosen_idx:
-										old_logp = log(maxf(1e-8, float(item.prob)))
+										old_logp = log(maxf(1e-30, float(item.prob)))
 										break
 						samples_by_seat[seat].append({
 							"s": Marshalls.raw_to_base64(state_vec.to_byte_array()),
@@ -255,9 +267,10 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 							"t": discard_counts[seat],
 							"direct_dealin": 0,
 						})
-						last_action_sample_idx[seat] = samples_by_seat[seat].size() - 1
+						if is_discard:
+							last_discard_sample_idx[seat] = samples_by_seat[seat].size() - 1
 
-			if str(pick.get("action", "")) in ["discard", "ready"]:
+			if is_discard:
 				discard_counts[seat] += 1
 				if ready_turns[seat] < 0:
 					var h_after: Array = []
@@ -276,9 +289,11 @@ func _play_one(deal_spec: Dictionary, loaded_models: Dictionary, collect: bool, 
 	return {}
 
 
-func _choose(role: String, view: Dictionary, game: Round, loaded_models: Dictionary, rng: RandomNumberGenerator, explore: bool, explore_roles: Array, temperature: float) -> Dictionary:
+func _choose(role: String, view: Dictionary, game: Round, loaded_models: Dictionary, rng: RandomNumberGenerator, explore: bool, explore_roles: Array, temperature: float, search_roles: Array, search_cfg: Dictionary) -> Dictionary:
 	if loaded_models.has(role):
 		var pol: MasterPolicy = loaded_models[role]
+		if search_roles.has(role):
+			return ProSearch.decide(view, pol, false, 1.0, null, search_cfg)
 		return pol.decide(view, explore and explore_roles.has(role), temperature, rng)
 	match role:
 		"low", "medium", "high", "speed", "defense", "aggressive":

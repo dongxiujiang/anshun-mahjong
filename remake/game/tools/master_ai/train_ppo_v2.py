@@ -148,6 +148,10 @@ def pack_ppo_v2_batch(
     gamma: float = 0.99,
     lam: float = 0.95,
     use_paired_cv: bool = False,
+    direct_dealin_penalty: float = 0.0,
+    win_bonus: float = 0.0,
+    compact: bool = False,
+    action_dim: int = ACTION_DIM_V2,
 ):
     ref_delta: dict[tuple[int, int], float] = {}
     if use_paired_cv:
@@ -164,15 +168,17 @@ def pack_ppo_v2_batch(
                     if g["roles"][s] != "pro":
                         ref_delta[(pid, s)] = float(g["deltas"][s])
 
-    total = sum(
-        len(g["samples"][s])
+    trajectories = [
+        g["samples"][s]
         for g in games
         for s in range(4)
         if g["roles"][s] == "pro"
-    )
+    ]
+    total = sum(map(len, trajectories))
+    width = max(row["k"] for traj in trajectories for row in traj) if compact else K_MAX
     states = np.zeros((total, STATE_DIM_V2), dtype=np.float32)
-    cands = np.zeros((total, K_MAX, ACTION_DIM_V2), dtype=np.float32)
-    masks = np.zeros((total, K_MAX), dtype=np.bool_)
+    cands = np.zeros((total, width, action_dim), dtype=np.float32)
+    masks = np.zeros((total, width), dtype=np.bool_)
     actions = np.zeros((total,), dtype=np.int64)
     old_logps = np.zeros((total,), dtype=np.float32)
     returns = np.zeros((total,), dtype=np.float32)
@@ -206,6 +212,7 @@ def pack_ppo_v2_batch(
             if not traj:
                 continue
             terminal_r = r_net / NET_SCALE_POINTS
+            win_reward = win_bonus * float(g["wins"][s]) if win_bonus else 0.0
             T = len(traj)
             vs = [float(row["v"]) for row in traj]
             z_shock = (ref_delta[(pid, s)] / NET_SCALE_POINTS - vs[0]) if matched_ref else 0.0
@@ -215,19 +222,20 @@ def pack_ppo_v2_batch(
             ep_ret = np.zeros(T, dtype=np.float32)
             for t in reversed(range(T)):
                 next_v = 0.0 if t == T - 1 else vs[t + 1]
-                rew = terminal_r if t == T - 1 else 0.0
+                rew = terminal_r + win_reward if t == T - 1 else 0.0
+                rew -= direct_dealin_penalty * float(traj[t].get("direct_dealin", 0))
                 delta = rew + gamma * next_v - vs[t]
                 gae = delta + gamma * lam * gae
                 ep_adv[t] = gae
                 ep_ret[t] = gae + vs[t]
 
             for t, row in enumerate(traj):
-                k = min(int(row["k"]), K_MAX)
+                k = min(int(row["k"]), width)
                 a = int(row["a"])
                 if a >= k:
                     continue
                 states[idx] = np.frombuffer(base64.b64decode(row["s"]), dtype=np.float32)
-                cands[idx, :k] = np.frombuffer(base64.b64decode(row["c"]), dtype=np.float32).reshape(-1, ACTION_DIM_V2)[:k]
+                cands[idx, :k] = np.frombuffer(base64.b64decode(row["c"]), dtype=np.float32).reshape(-1, action_dim)[:k]
                 masks[idx, :k] = True
                 actions[idx] = a
                 old_logps[idx] = float(row["lp"])
@@ -298,7 +306,14 @@ def ppo_update_v2(
     clip_eps: float = 0.2,
     ent_coef: float = 0.005,
     kl_coef: float = 0.012,
+    logit_l2_coef: float = 0.0,
+    match_rollout: bool = False,
+    train_temp: float | None = None,
+    relative_scale_coef: float = 0.0,
+    dealin_pos_weight: float = 5.0,
 ) -> dict:
+    assert train_temp is None or (train_temp >= 0.05 and match_rollout)
+    temperature = train_temp if train_temp is not None else 1.0
     ds = TensorDataset(
         torch.from_numpy(batch["states"]),
         torch.from_numpy(batch["cands"]),
@@ -316,6 +331,10 @@ def ppo_update_v2(
     anchor_net.eval()
 
     stats = {"pi_loss": 0.0, "v_loss": 0.0, "kl": 0.0, "ent": 0.0, "steps": 0}
+    if logit_l2_coef:
+        stats["logit_l2"] = 0.0
+    if relative_scale_coef:
+        stats.update(logit_l2=0.0, reference_logit_l2=0.0)
     for _ in range(epochs):
         for st, cf, msk, act, old_lp, ret, adv, r_net, r_rdy, d_in in loader:
             st = st.to(device, non_blocking=True)
@@ -331,12 +350,17 @@ def ppo_update_v2(
 
             out, v_pred = net(st, cf)
             logits = out[:, :, 0].masked_fill(~msk, -1e9)
+            if match_rollout:
+                logits = rollout_logits(logits, msk, temperature)
             log_probs = F.log_softmax(logits, dim=1)
             probs = torch.exp(log_probs)
             b_ix = torch.arange(len(act), device=device)
             new_lp = log_probs[b_ix, act]
+            if match_rollout and not stats["steps"]:
+                assert float((new_lp - old_lp).abs().max()) < 1e-3, "Rollout policy differs from the PPO policy"
 
-            ratio = torch.exp(torch.clamp(new_lp - old_lp, -10.0, 10.0))
+            log_ratio = new_lp - old_lp
+            ratio = torch.exp(log_ratio if train_temp is not None else log_ratio.clamp(-10.0, 10.0))
             surr1 = ratio * adv
             surr2 = torch.clamp(ratio, 1.0 - clip_eps, 1.0 + clip_eps) * adv
             loss_pi = -torch.min(surr1, surr2).mean()
@@ -345,6 +369,8 @@ def ppo_update_v2(
             with torch.no_grad():
                 ref_out, _ = anchor_net(st, cf)
                 ref_logits = ref_out[:, :, 0].masked_fill(~msk, -1e9)
+                if match_rollout:
+                    ref_logits = rollout_logits(ref_logits, msk, temperature)
                 ref_lp = F.log_softmax(ref_logits, dim=1)
             kl = (probs * torch.where(msk, log_probs - ref_lp, torch.zeros_like(log_probs))).sum(dim=1).mean()
 
@@ -352,10 +378,19 @@ def ppo_update_v2(
             loss_v = 0.5 * F.smooth_l1_loss(v_pred, ret)
             loss_q = 0.25 * F.smooth_l1_loss(chosen_out[:, 1], r_net)
             loss_rdy = 0.15 * F.binary_cross_entropy_with_logits(chosen_out[:, 2], r_rdy)
-            pos_w = torch.where(d_in > 0.5, 5.0, 1.0)
+            pos_w = torch.where(d_in > 0.5, dealin_pos_weight, 1.0)
             loss_din = 0.20 * F.binary_cross_entropy_with_logits(chosen_out[:, 3], d_in, weight=pos_w)
 
             loss = loss_pi + loss_v + loss_q + loss_rdy + loss_din + kl_coef * kl - ent_coef * ent
+            if logit_l2_coef or relative_scale_coef:
+                logit_l2 = out[:, :, 0][msk].square().mean()
+                loss = loss + logit_l2_coef * logit_l2
+                stats["logit_l2"] += float(logit_l2)
+            if relative_scale_coef:
+                ref_l2 = ref_out[:, :, 0][msk].square().mean()
+                log_rms_ratio = 0.5 * (logit_l2.clamp_min(1e-8).log() - ref_l2.clamp_min(1e-8).log())
+                loss = loss + relative_scale_coef * log_rms_ratio.square()
+                stats["reference_logit_l2"] += float(ref_l2)
             opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -369,6 +404,11 @@ def ppo_update_v2(
 
     n = max(1, stats["steps"])
     return {k: v / n for k, v in stats.items() if k != "steps"}
+
+
+def rollout_logits(logits, mask, temperature=1.0):
+    centered = logits - logits.max(dim=1, keepdim=True).values
+    return (centered / temperature).clamp_min(-40.0).masked_fill(~mask, -1e9)
 
 
 def write_graduation_summary(grad: dict, out_md: Path) -> None:

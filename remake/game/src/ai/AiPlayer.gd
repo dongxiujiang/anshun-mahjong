@@ -235,7 +235,7 @@ static func decide(view: Dictionary, difficulty: String) -> Dictionary:
 		if (master == null or not master.loaded) and effective == "pro":
 			master = master_policy()
 		if master != null and master.loaded:
-			var picked := PRO_SEARCH.decide(view, master, false) if (effective == "pro" and master.model_version == 2) else master.decide(view, false)
+			var picked := PRO_SEARCH.decide(view, master, false) if (effective == "pro" and master.model_version in [2, 3]) else master.decide(view, false)
 			if not picked.is_empty():
 				return {"action": picked.action, "tile_id": picked.tile_id, "prompt_id": legal.prompt_id}
 		var observation := Observation.new(view)

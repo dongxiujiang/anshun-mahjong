@@ -67,6 +67,9 @@ class GodotBatchPool:
         for line in proc.stdout:
             if line.startswith("BATCH "):
                 return json.loads(line[6:])["games"]
+            if line.strip() == "ERROR: Failed to read the root certificate store.":
+                # Offline rollouts do not use TLS.
+                continue
             if "ERROR:" in line or "SCRIPT ERROR" in line:
                 log_tail = ""
                 raise RuntimeError(f"Worker error: {line.strip()} {log_tail}")
@@ -84,6 +87,8 @@ class GodotBatchPool:
         temperature: float = 1.0,
         chunk_size: int = 12,
         feature_version: int = 1,
+        pro_search_roles: list[str] | None = None,
+        pro_search_cfg: dict | None = None,
     ) -> list[dict]:
         if not deals:
             return []
@@ -98,6 +103,8 @@ class GodotBatchPool:
                 "explore_roles": explore_roles or ["master", "pro"],
                 "temperature": float(temperature),
                 "feature_version": int(feature_version),
+                "pro_search_roles": pro_search_roles or [],
+                "pro_search_cfg": pro_search_cfg or {},
             }
             for ch in chunks
         ]

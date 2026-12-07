@@ -2,7 +2,7 @@
 config_version=5
 
 [application]
-config/version="2.4.20"
+config/version="2.4.21"
 config/name="东秀麻将"
 config/icon="res://src/app/assets/android_icon.png"
 run/main_scene="res://scenes/Main.tscn"
@@ -12,8 +12,8 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 PatchBoot="*res://src/app/PatchBoot.gd"
 
 [updates]
-base_id="2.4.20-r1"
-version_code=30
+base_id="2.4.21-r1"
+version_code=31
 auto_check=true
 manifest_path="/v1/updates/manifest"
 manifest_public_key="LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQm9qQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FZOEFNSUlCaWdLQ0FZRUEzQzYzemFHVGFFVElqTlVHeVVDSQoxUE9sQXQ0d3VRM3h0YVBSZ2l4N05VMHFaY2xkVURweXNlT2dkV1lISFhNVGhUKzRmYmRtWlE1MzdMVVRKakFaCm5ma2YzSTlDbWNyNkhxQmVTOFQ0dFRiUEdCOGlEMjRJNkpVdkgzdnBQRkxsYUpKL3JFeTdUdDdxUnlVUEZTZlQKd1ErMEpTZzBGYU9rNmpsRzhZSjdIdXdsT0FkNHAydUU1bTF5cVk1cWlNTEs4ZldaVnM2TlRHU1hOTk02cVQ1MgpZZFJYQVpkTlEyUk10MStlRC9tdnAvNWVCWTNZQXJkem5RT3VacE1TVjF2M3E1dmN2MUI5WUJLY2p2V2Z4TStsClIzeEZyNSs5TGgyOUNteGlnYVdpanJNc0lZRVRJR2FtdUZLQWF6VldkNmhoQnlDM0RweS9Cd05KVDFpSzVrVlQKeWlmZ3IxbmU4YldzWTdYd0EzTHMwQThxdDh2T2NkM0pWZ3hQY2hkRzJTMTRhR0tIZG1ORWc4K2pialhXZlRPUwpTSEEycXpGQTdMNUp5UlZ2akdRODk3ZWRLeXUrelVaSnZwdHNpS0xtcmN2aTluY1pqNktodHlWQkJpOTl4cnRlCnBnN0lnYXUxQkt0QWI5RytEQW50bEM3UEpJcFBVbEMwcERsUUc4dzZrbDhaQWdNQkFBRT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg=="
