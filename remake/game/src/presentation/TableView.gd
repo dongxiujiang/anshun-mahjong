@@ -562,6 +562,7 @@ func apply_quality(value: String) -> void:
 	MaterialPalette.apply_quality(self)
 
 func _frame_camera() -> void:
+	MaterialPalette.orient_lights(self)
 	if not frame_camera_enabled or not camera.is_inside_tree():
 		return
 	_framed_profile=custom_profile
@@ -792,6 +793,10 @@ func apply_view(round_view: Dictionary, display_order: Dictionary = {}) -> void:
 		_opening.play(self, groups, _destinations)
 	_deal_start.clear()
 	_draw_source = -1
+	if old.get("phase", "") == "settled" and next_phase not in ["", "settled"]:
+		_reconciled_prompt = -1
+		_pending_prompt = -1
+		_prompt_motions.clear()
 	if prompt >= 0 and prompt != _reconciled_prompt and is_inside_tree():
 		_reconciled_prompt = prompt
 		_pending_prompt = prompt

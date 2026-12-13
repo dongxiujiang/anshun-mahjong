@@ -187,7 +187,7 @@ func start_first_round(connection_id: String) -> bool:
 	return true
 
 func move_to_empty_seat(connection_id: String, seat: int) -> bool:
-	if _closed or not _connections.has(connection_id) or not _session.move_to_empty_seat(connection_id, seat, _now()):
+	if _closed or _roll_valid or not _connections.has(connection_id) or not _session.move_to_empty_seat(connection_id, seat, _now()):
 		return false
 	_active_mics.erase(_connections[connection_id])
 	_connections[connection_id] = seat

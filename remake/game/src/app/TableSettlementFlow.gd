@@ -36,6 +36,9 @@ static func update_screen(app) -> void:
 		app._cancel_flip_reveal()
 		if app._screen != "play":
 			app._show("play")
+		elif is_instance_valid(app._hud) and not app._hud.visible and not app.table_layout_review and not app._transition.active:
+			app._hud.show()
+			app._fade_in_hud()
 		app._refresh_hud()
 	elif not result.is_empty():
 		var key := "%s/%d" % [room.room_instance_id, int(result.round_number)]

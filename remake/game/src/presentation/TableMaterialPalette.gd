@@ -32,9 +32,12 @@ static func build_surface(table) -> void:
 	table._corner_material.metallic = 0.78
 
 
+const KEY_LIGHT_ROTATION_DEG := Vector3(-61.0, -30.0, 0.0)
+const RIM_LIGHT_ROTATION_DEG := Vector3(-38.0, 135.0, 0.0)
+
+
 static func build_lights(table) -> void:
 	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-61, -30, 0)
 	key.light_energy = 0.52
 	key.shadow_opacity = 0.36
 	key.shadow_blur = 1.35
@@ -43,12 +46,28 @@ static func build_lights(table) -> void:
 	table.add_child(key)
 	table._key_light = key
 	table._rim_light = DirectionalLight3D.new()
-	table._rim_light.rotation_degrees = Vector3(-38, 135, 0)
 	table._rim_light.light_color = Color("#fff0d4")
 	table._rim_light.light_energy = 0.08
 	table._rim_light.shadow_enabled = false
 	table._rim_light.visible = MotionConfig.is_detail(table.quality)
 	table.add_child(table._rim_light)
+	orient_lights(table)
+
+
+static func orient_lights(table) -> void:
+	var facing: Basis = table.Layout.facing(table.viewer)
+	if is_instance_valid(table._key_light):
+		table._key_light.basis = facing * Basis.from_euler(Vector3(
+			deg_to_rad(KEY_LIGHT_ROTATION_DEG.x),
+			deg_to_rad(KEY_LIGHT_ROTATION_DEG.y),
+			deg_to_rad(KEY_LIGHT_ROTATION_DEG.z)
+		))
+	if is_instance_valid(table._rim_light):
+		table._rim_light.basis = facing * Basis.from_euler(Vector3(
+			deg_to_rad(RIM_LIGHT_ROTATION_DEG.x),
+			deg_to_rad(RIM_LIGHT_ROTATION_DEG.y),
+			deg_to_rad(RIM_LIGHT_ROTATION_DEG.z)
+		))
 
 
 static func apply_theme(table, table_theme_id: String, tile_back_id: String, back_style: String = "") -> void:

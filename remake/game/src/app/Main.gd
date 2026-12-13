@@ -1548,12 +1548,19 @@ func _view_changed(view: Dictionary) -> void:
 		if int(view.room.phase) == Room.Phase.IN_ROUND and view.get("round", {}).get("viewer_seat", -1) != seat:
 			return
 		_table_recovery = TableRecovery.NONE
-	if _view.get("room", {}).get("room_instance_id") != view.room.room_instance_id:
+	var prev_room: Dictionary = _view.get("room", {})
+	if prev_room.get("room_instance_id") != view.room.room_instance_id:
 		_speaker_error = ""
 		# Each room's authority starts numbering its visible throws from one.
 		_dice.hide()
 		_dice.roll_id = 0
-	var entering_room: bool = _mode == "online" and is_instance_valid(_client) and _client.mode == "online" and not _client.ticket.is_empty() and not _restoring and _view.get("room",{}).get("room_instance_id") != view.room.room_instance_id
+	var round_changed: bool = prev_room.get("room_instance_id") != view.room.room_instance_id or int(prev_room.get("round_number", -1)) != int(view.room.get("round_number", -1))
+	var seat_changed: bool = not _view.is_empty() and int(_view.get("seat", -1)) != int(view.get("seat", -1))
+	if round_changed or seat_changed:
+		_shown_cues.clear()
+		_completed_presentation.clear()
+		_action_key = {"reset": true}
+	var entering_room: bool = _mode == "online" and is_instance_valid(_client) and _client.mode == "online" and not _client.ticket.is_empty() and not _restoring and prev_room.get("room_instance_id") != view.room.room_instance_id
 	_view = view.duplicate(true)
 	_sync_room_settings()
 	var was_waiting := _foreground_shade.waiting_for_room
@@ -2332,6 +2339,14 @@ func _clear_action_strip() -> void:
 	var strip := _action_strip_bounds()
 	var shift: Vector2 = Vector2(anchors.right, anchors.bottom) - strip.end
 	shift.y += _action_public_clearance(Rect2(strip.position + shift, strip.size))
+	var safe := _safe.get_global_rect()
+	if safe.has_area():
+		var target_pos := strip.position + shift
+		var max_x := maxf(safe.position.x, safe.end.x - strip.size.x)
+		var max_y := maxf(safe.position.y, safe.end.y - strip.size.y)
+		target_pos.x = clampf(target_pos.x, safe.position.x, max_x)
+		target_pos.y = clampf(target_pos.y, safe.position.y, max_y)
+		shift = target_pos - strip.position
 	_buttons.offset_transform_position += shift / _hud.get_global_transform().get_scale()
 
 
@@ -2385,11 +2400,12 @@ func _project_action_tile(tile: MeshInstance3D, local_pose: Transform3D) -> Rect
 func _action_public_clearance(strip: Rect2) -> float:
 	var compact := size.is_equal_approx(Vector2(1280.0, 720.0))
 	var obstacles: Array[Rect2] = []
-	for tile: MeshInstance3D in _table.tiles.values():
+	for key in _table.tiles:
+		var tile: MeshInstance3D = _table.tiles[key]
 		if tile.get_meta("seat", -1) != _table.viewer: continue
 		var zone: String = tile.get_meta("zone", "")
 		if zone == "chicken" or (compact and zone in ["meld", "discard"]):
-			obstacles.append(_project_action_tile(tile, tile.transform))
+			obstacles.append(_project_action_tile(tile, _table._destinations.get(key, tile.transform)))
 	# Wide screens keep the fixed bottom unless the strip really covers an exposed chicken.
 	if not compact and not obstacles.any(func(rect): return strip.intersects(rect)):
 		return 0.0
